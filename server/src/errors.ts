@@ -31,7 +31,8 @@ export const apiErrors = {
   conflict: (message: string, details?: unknown) =>
     new ApiError(409, 'CONFLICT', message, details),
   expired: (message = 'Resource has expired') => new ApiError(410, 'EXPIRED', message),
-  rateLimited: (message = 'Too many requests') => new ApiError(429, 'RATE_LIMITED', message),
+  rateLimited: (message = 'Too many requests', details?: unknown) =>
+    new ApiError(429, 'RATE_LIMITED', message, details),
   internal: (message = 'Internal server error') => new ApiError(500, 'INTERNAL_ERROR', message),
 };
 

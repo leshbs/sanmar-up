@@ -79,8 +79,9 @@ submit skor → leaderboard → profil.
 npm test
 ```
 
-56 tes, memakai Fastify `inject`, `MemoryStore`, `MemoryCompetitiveStore`, dan
-`FakeClock` (tanpa network dan tanpa database):
+71 tes, memakai Fastify `inject`, `MemoryStore`, `MemoryCompetitiveStore`, dan
+`FakeClock` (tanpa database; satu suite realtime memakai `ws` client ke server
+HTTP lokal di port acak):
 
 - auth: register/login/profil, rotasi refresh, deteksi reuse token, logout.
 - session: satu sesi aktif, urutan action, konflik payload, gap, finish idempoten.
@@ -97,6 +98,13 @@ npm test
 - store kompetitif (D5): token challenge hanya terpakai sekali di level store,
   kuota harian ditegakkan adapter, attempt quiz tidak bisa dijawab dua kali,
   dan pelanggaran aturan dijawab `409`/`429` (bukan `500`).
+- realtime (D5): tiket socket sekali pakai + kedaluwarsa, handshake lewat pesan
+  `auth` pertama, event tidak bocor ke pemain lain, close code `4400`/`4401`/`4408`.
+- power-up (D5): satu power-up aktif per pemain, cooldown dan kuota 24 jam per
+  power-up, katalog publik konsisten dengan tipe `@sanmar/shared`.
+- event & reward (D5): status reward (`locked`/`claimable`/`claimed`) dihitung
+  saat dibaca, klaim idempoten, klaim per pemain, event yang sudah berakhir hilang
+  dari katalog publik.
 
 Tes integrasi PostgreSQL (opsional, butuh DB; otomatis *skip* kalau
 `DATABASE_URL` tidak di-set):

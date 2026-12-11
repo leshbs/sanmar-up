@@ -14,14 +14,17 @@ kontrak, kontrak menang.
 | Quiz (attempt bertenaga server, token challenge) | selesai |
 | Challenge (create, inbox, detail, ack) | selesai |
 | Transport event (publish/observe) | selesai, in-memory |
-| WebSocket server + ticket endpoint | **belum** |
-| Power-up, event, reward (`GET /api/powerups`, inventory, event, reward) | **belum** |
+| WebSocket server + `POST /api/realtime/ticket` | selesai (`ws`, ticket sekali pakai) |
+| Power-up (`GET /api/powerups`, inventory, activate) | selesai (katalog di kode) |
+| Event + reward (`GET /api/events`, `GET /api/rewards`, claim) | selesai — baru event **cosmetic/competitive** |
 | `PrismaCompetitiveStore` (PostgreSQL, transaksi serializable) | selesai (tes integrasi opsional) |
 | Efek gameplay memakai challenge (D2) | **belum** — menunggu D2 + kalibrasi |
 
 Yang sudah berjalan hari ini: **quiz + challenge end-to-end di backend** pada
 kedua backend storage — `STORE=memory` (default) dan `STORE=prisma`
-(PostgreSQL) — tanpa WebSocket. Client D3 aman mengandalkan polling inbox.
+(PostgreSQL) — plus **transport WebSocket**, **power-up**, dan **event + reward**.
+Client D3 boleh pindah dari polling ke socket, tapi polling tetap aman sebagai
+fallback.
 
 ## Endpoint baru
 
@@ -34,9 +37,30 @@ kedua backend storage — `STORE=memory` (default) dan `STORE=prisma`
 | GET | `/api/challenges/inbox` | `?status=&cursor=&limit=` |
 | GET | `/api/challenges/:id` | Pengirim atau target saja |
 | POST | `/api/challenges/:id/ack` | `{ outcome: 'applied' \| 'declined' }`, idempoten |
+| POST | `/api/realtime/ticket` | Tiket socket sekali pakai, TTL 30 detik |
+| GET | `/api/powerups` | Katalog power-up, publik |
+| GET | `/api/powerups/:id` | Satu power-up, publik |
+| GET | `/api/powerups/me/inventory` | Sisa pemakaian, cooldown, power-up aktif |
+| POST | `/api/powerups/:id/activate` | Aktifkan; 409 kalau masih ada yang aktif/cooldown, 429 kalau kuota 24 jam habis |
+| GET | `/api/events` | Event yang belum berakhir, publik |
+| GET | `/api/events/:id` | Detail satu event (`eventId` atau `slug`) |
+| GET | `/api/rewards` | Reward milik pemain (`locked` \| `claimable` \| `claimed`) |
+| POST | `/api/rewards/:id/claim` | Ambil reward, idempoten |
 
-Spesifikasi lengkap: [`docs/api/openapi.yaml`](api/openapi.yaml) (tag `quiz` dan
-`challenges`).
+### Protokol WebSocket
+
+```text
+POST /api/realtime/ticket  -> { ticket: 'wst_...', expiresAt }
+ws://<host>/api/realtime   -> kirim { "type": "auth", "ticket": "wst_..." } sebagai pesan pertama
+                           <- { "type": "ready", userId, apiVersion: 1 }
+                           <- { eventId, type, apiVersion: 1, occurredAt, data }  (event per user)
+close codes: 4400 pesan bukan auth, 4401 ticket tidak valid/kedaluwarsa/sudah dipakai,
+             4408 tidak ada auth dalam 5 detik
+```
+
+Spesifikasi lengkap: [`docs/api/openapi.yaml`](api/openapi.yaml) (tag `quiz`,
+`challenges`, `realtime`). Power-up/event/reward belum didokumentasikan di
+OpenAPI — lihat tabel di atas.
 
 ## Alur kompetitif
 
@@ -81,8 +105,40 @@ POST /api/challenges/:id/ack       -> `applied` (efek mulai) / `declined`
    konkret), supaya satu key tidak me-replay response challenge lain. `create`
    sudah unik per token sehingga scope URL sudah cukup.
 9. **Event ditulis lewat port `EventTransport`**, default `MemoryEventTransport`
-   yang bisa diinspect di tes. Adapter WebSocket tinggal mengimplementasikan
+   yang bisa diinspect di tes. `WebSocketEventTransport` mengimplementasikan
    interface yang sama; tidak ada modul bisnis yang perlu diubah.
+10. **Token socket tidak pernah ada di URL.** Klien menukar JWT dengan tiket
+    sekali pakai 30 detik (`POST /api/realtime/ticket`) lalu mengirim tiket itu
+    sebagai pesan pertama. Tiket disimpan di memori (`SocketTicketStore`),
+    bukan database: ini detail handshake, bukan data domain, jadi
+    `STORE=prisma` tidak butuh tabel baru. Tiket dipakai secara atomik, sehingga
+    dua socket tidak mungkin memakai tiket yang sama.
+11. **Pengiriman at-most-once.** `publish` hanya mengirim ke socket yang sudah
+    terautentikasi dan masih terbuka; tidak ada antrean atau retry. Event adalah
+    notifikasi, bukan state: kalau terlewat, klien wajib refetch lewat HTTP
+    (`GET /api/challenges/inbox`, leaderboard, dan sejenisnya).
+12. **Katalog power-up statis di kode** (`modules/powerups/bank.ts`), bukan
+    tabel `powerups`: isinya data desain (nama, deskripsi, durasi, cooldown,
+    kuota) yang berubah lewat PR, bukan data pemain. Yang disimpan hanya baris
+    aktivasi. Efek gameplay tetap milik D2 — server cuma bilang power-up mana
+    yang sedang aktif dan sampai kapan.
+13. **Tiga aturan power-up ditegakkan di adapter, bukan hanya di service.**
+    Satu power-up aktif per pemain, cooldown per power-up, dan kuota bergulir
+    24 jam. Service memberi pesan error yang jelas (409/429 + `retryAfterMs`),
+    lalu adapter mengulang cek yang sama secara atomik; kalau kalah balapan,
+    hasilnya 409 yang sama, bukan 500.
+14. **Event adalah konfigurasi di kode** (`modules/events/catalog.ts`), sesuai
+    PRD 11.3. Hanya event **cosmetic** dan **competitive** tanpa modifier yang
+    aktif; event gameplay butuh ruleset/leaderboard terpisah yang harus
+    disepakati dengan D2 + D4, jadi server tidak mengirim perubahan fisika
+    yang belum disetujui siapa pun. Efek visual/theme belum dikerjakan: itu
+    wilayah D3.
+15. **Status reward dihitung saat dibaca**, bukan disimpan. `locked` berarti
+    `now < claimableAt` atau event sudah berakhir; `claimable` berarti jendela
+    klaim sedang terbuka; `claimed` berarti ada baris di `RewardStore`.
+    Klaim ulang mengembalikan respons yang sama (idempoten), bukan hadiah kedua,
+    dan klaim dicek-tulis secara atomik sehingga dua request tidak bisa dapat
+    dua hadiah.
 
 ## Batasan & angka yang masih perlu dikalibrasi
 
@@ -127,6 +183,20 @@ server/src/store/memory-competitive.ts adapter default
 server/src/store/prisma-competitive.ts adapter PostgreSQL (transaksi serializable)
 server/src/store/index.ts              createStore + createCompetitiveStore
 server/src/events/transport.ts         port EventTransport + MemoryEventTransport
+server/src/store/powerups.ts           port PowerUpStore + tipe katalog/aktivasi
+server/src/store/memory-powerups.ts    adapter in-memory (cooldown, kuota, satu aktif)
+server/src/store/rewards.ts            port RewardStore (riwayat claim)
+server/src/store/memory-rewards.ts     adapter in-memory
+server/src/modules/powerups/bank.ts    katalog power-up statis
+server/src/modules/powerups/service.ts aturan aktivasi (1 aktif, cooldown, kuota 24 jam)
+server/src/modules/powerups/routes.ts  rute GET/POST power-up
+server/src/modules/events/definitions.ts tipe event/reward + id publik
+server/src/modules/events/catalog.ts   konfigurasi event (kode, bukan DB)
+server/src/modules/events/service.ts   status reward dihitung saat dibaca, claim
+server/src/modules/events/routes.ts    rute event + reward
+server/src/events/tickets.ts           SocketTicketStore + MemorySocketTicketStore
+server/src/events/websocket.ts         WebSocketEventTransport (ws, /api/realtime)
+server/src/modules/realtime/routes.ts  POST /api/realtime/ticket
 server/prisma/schema.prisma            model quiz_questions/quiz_attempts/
                                        challenge_tokens/challenges (aditif)
 server/prisma/migrations/20260102000000_competitive/
@@ -140,6 +210,9 @@ server/test/integration/competitive.test.ts
                                        tes PostgreSQL opsional (skip tanpa
                                        DATABASE_URL)
 server/test/competitive-helpers.ts     helper mint token/create/ack/inbox
+server/test/realtime.test.ts           6 tes tiket + handshake socket
+server/test/powerups.test.ts           5 tes katalog, inventory, cooldown, kuota
+server/test/events.test.ts             4 tes event katalog, status reward, claim idempoten
 ```
 
 ## Cara jalan & verifikasi
@@ -148,7 +221,7 @@ server/test/competitive-helpers.ts     helper mint token/create/ack/inbox
 npm install
 npm run typecheck   # shared + server + client
 npm run build
-npm test            # 56 tes backend (D4 26 + D5 30), tanpa DB
+npm test            # 71 tes backend (D4 26 + D5 45), tanpa DB
 ```
 
 Migrasi baru bersifat aditif dan tidak mengubah tabel D4. Mode PostgreSQL:
@@ -169,7 +242,11 @@ lebih dulu. Tes integrasi otomatis *skip* kalau `DATABASE_URL` tidak di-set.
 
 - `npm run typecheck` — lulus (shared, server, client).
 - `npm run build` — lulus.
-- `npm test` — **56/56 lulus** (26 tes D4 tetap hijau, 30 tes D5).
+- `npm test` — **71/71 lulus** (26 tes D4 tetap hijau, 45 tes D5).
+- Socket diuji lewat handshake sungguhan (`ws` client ke HTTP server asli di port
+  acak): tiket sekali pakai, event tidak bocor ke pemain lain, close code
+  `4400`/`4401`/`4408`. Sudah di-smoke manual dengan server hasil `buildApp` +
+  `app.listen`.
 - `npm run test:integration` — *skip* di mesin tanpa PostgreSQL; tes ini butuh
   `DATABASE_URL` dan **belum pernah dijalankan** di mesin pengembangan D5
   (lihat catatan di bawah).
@@ -178,17 +255,22 @@ lebih dulu. Tes integrasi otomatis *skip* kalau `DATABASE_URL` tidak di-set.
 
 ## Follow-up berikutnya (prioritas)
 
-1. **WebSocket + `POST /api/realtime/ticket`**: ticket sekali pakai TTL 30 detik
-   (`COMPETITIVE_LIMITS.socketTicketTtlMs`), autentikasi sebagai pesan pertama
-   `{ type: 'auth', ticket }`, bukan di URL. `SocketEvent`/`SocketAuthMessage`
-   sudah ada di `shared/src/types.ts`; `EventTransport` tinggal diimplementasikan
-   dengan adapter WS.
-2. **Power-up**: `GET /api/powerups`, `GET /api/powerups/me/inventory`,
-   `POST /api/powerups/:id/activate` — katalog `POWER_UP_KINDS` (9 jenis) sudah
-   ada; butuh tabel inventory + cooldown & limit per pemain.
-3. **Event & reward**: `GET /api/events`, `GET /api/events/:id`,
-   `GET /api/rewards`, `POST /api/rewards/:id/claim`. Event gameplay wajib
-   ruleset sendiri supaya skor tetap sebanding.
+1. ~~WebSocket + `POST /api/realtime/ticket`~~ — **selesai**. Sisa pekerjaan:
+   klien `SocketClient.ts` (reconnect + dedupe `eventId`) di sisi D3/D5, dan
+   adapter WS untuk publikasi leaderboard/tower jika D4 mau memakainya.
+2. ~~Power-up~~ — **selesai**. Sisa pekerjaan: efek gameplay-nya (D2) dan
+   halaman toko/inventory (D3). Reward bertipe `powerup` sekarang **hanya
+   dilaporkan** saat diklaim (`data.powerUp`), belum masuk ke inventory —
+   menunggu kesepakatan dengan D2 apakah reward menambah stok permanen atau
+   pemakaian sekali. Adapter PostgreSQL untuk `PowerUpStore` juga belum ada
+   (default in-memory; tabel `powerups`/`powerup_activations` belum dibuat).
+3. ~~Event & reward~~ — **selesai** untuk event cosmetic/competitive. Sisa
+   pekerjaan yang butuh persetujuan tim: event **gameplay** (gravitasi,
+   distribusi blok) wajib punya ruleset + leaderboard sendiri (PRD 11.3), jadi
+   harus disepakati dengan D2 + D4 sebelum ditambahkan ke
+   `server/src/modules/events/catalog.ts`. Tanggal event di katalog juga masih
+   placeholder dan perlu diganti sebelum playtest. Adapter PostgreSQL untuk
+   `RewardStore` belum ada.
 4. ~~`PrismaCompetitiveStore`~~ — **selesai**, termasuk wiring
    `createCompetitiveStore` di `server/src/store/index.ts`. Sisa pekerjaan:
    jalankan `npm run test:integration` terhadap PostgreSQL sungguhan, lalu cek
@@ -201,9 +283,18 @@ lebih dulu. Tes integrasi otomatis *skip* kalau `DATABASE_URL` tidak di-set.
 
 ## Catatan untuk developer lain
 
-- **D3**: gunakan tipe dari `@sanmar/shared`, jangan menyalin DTO. Selama
-  WebSocket belum ada, poll `GET /api/challenges/inbox`; `correct` sengaja
-  `null` sebelum dijawab, jadi jangan mengevaluasi jawaban di klien.
+- **D3**: power-up dan event/reward sudah bisa dipakai dari UI:
+  `GET /api/powerups`, `GET /api/powerups/me/inventory`,
+  `POST /api/powerups/:id/activate`, `GET /api/events`, `GET /api/rewards`,
+  `POST /api/rewards/:id/claim`. Belum ada method-nya di
+  `client/src/services/ApiClient.ts` — tambahkan di sana (jangan buat jalur
+  fetch sendiri) supaya mock dan implementasi nyata tidak berbeda.
+- **D3**: gunakan tipe dari `@sanmar/shared`, jangan menyalin DTO. Socket sudah
+  ada: `POST /api/realtime/ticket` lalu `ws://<host>/api/realtime` dengan pesan
+  pertama `{ type: 'auth', ticket }`; siapkan reconnect dan dedupe `eventId`
+  karena pengiriman at-most-once. Polling `GET /api/challenges/inbox` tetap
+  aman sebagai fallback. `correct` sengaja `null` sebelum dijawab, jadi jangan
+  mengevaluasi jawaban di klien.
 - **D2**: `ChallengeEffectDto` (`kind`, `magnitude`, `durationMs`,
   `startsAt`, `expiresAt`) adalah input resmi untuk efek gameplay. Jangan
   mengarang efek di klien; minta perubahan katalog lewat issue kontrak.
