@@ -26,3 +26,4 @@
 #pause:disabled{background-image:url("/assets/ui/05_pause_disabled.png")}
 
 .inline-icon{width:32px;height:32px;vertical-align:middle}.dialog-icon{width:64px;height:64px;object-fit:contain}
+.section-heading{display:flex;align-items:center;gap:10px}.section-icon{width:36px;height:36px;flex:none}

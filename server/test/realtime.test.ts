@@ -10,6 +10,9 @@ import {
   type SocketTicketDto,
 } from '@sanmar/shared';
 import { FakeClock } from '../src/clock.js';
+import { buildApp } from '../src/app.js';
+import { loadConfig } from '../src/config.js';
+import { ForwardingEventTransport } from '../src/events/transport.js';
 import { MemorySocketTicketStore } from '../src/events/tickets.js';
 import { socketEvent, WebSocketEventTransport } from '../src/events/websocket.js';
 import { createChallenge, mintChallengeToken } from './competitive-helpers.js';
@@ -207,8 +210,12 @@ test('a socket that never authenticates is closed after the grace period', async
 });
 
 test('a challenge created over HTTP reaches the target socket', async (t) => {
-  const { app, clock, events } = await createTestContext();
+  const clock = new FakeClock(START);
+  const events = new ForwardingEventTransport();
+  const app = await buildApp({ config: loadConfig({ NODE_ENV: 'test', RATE_LIMIT_MAX: '100000' }), clock, events });
+  await app.ready();
   const pair = await openSocketServer(app.socketTickets, clock);
+  events.target = pair.transport;
   t.after(async () => {
     await pair.close();
     await app.close();
@@ -225,18 +232,12 @@ test('a challenge created over HTTP reaches the target socket', async (t) => {
   socket.send(JSON.stringify({ type: 'auth', ticket: ticket.ticket }));
   await waitFor(() => pair.transport.connectionCount === 1);
 
-  // The domain service publishes through the port it was given (`events`), so the
-  // socket transport is fed here with the same frames. In production `main.ts`
-  // passes the socket transport to `buildApp` and no hand-off is needed.
   const challenge: ChallengeDto = await createChallenge(
     app,
     sender.token,
     await mintChallengeToken(app, sender.token),
     target.userId,
   );
-  for (const entry of events.forUser(target.userId)) {
-    pair.transport.publish(entry.userId, entry.event);
-  }
   await waitFor(() => frames.length >= 2);
 
   assert.equal(frames[1]?.type, 'challenge:received');

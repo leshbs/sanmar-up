@@ -1,4 +1,4 @@
-import type { GameEventDto, RewardDto, RewardStatus } from '@sanmar/shared';
+import type { GameEventView, RewardClaimDto, RewardDto, RewardStatus } from '@sanmar/shared';
 import type { Clock } from '../../clock.js';
 import { apiErrors } from '../../errors.js';
 import { newId } from '../../ids.js';
@@ -11,14 +11,6 @@ import {
   type GameEventRecord,
   type RewardDefinition,
 } from './definitions.js';
-
-export type GameEventView = GameEventDto & { state: 'upcoming' | 'active' | 'ended' };
-
-export type RewardClaimDto = {
-  reward: RewardDto;
-  /** The power-up credited by the claim, when the reward grants one. */
-  powerUp: { kind: RewardDto['powerUpKind']; amount: number } | null;
-};
 
 function statusOf(
   definition: RewardDefinition,

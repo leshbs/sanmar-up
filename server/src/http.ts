@@ -31,13 +31,16 @@ export type IdempotentResult = {
   data: unknown;
 };
 
+// Serialize equal keys within a process, including requests from different app
+// instances sharing a store. This does not reserve keys across processes.
+const inFlight = new WeakMap<Store, Map<string, Promise<void>>>();
+
 /**
  * Replays the stored response for a repeated (userId, method, route, key) with
  * the same body. A different body for the same key is rejected with 409.
  *
- * Note: the memory store is single-process; the Prisma adapter relies on the
- * unique (scopeKey) constraint. Full cross-process reservation is documented as
- * a known limitation for the one-day build.
+ * Concurrent requests with the same key are serialized within this process.
+ * There is no atomic cross-process reservation or transaction with the action.
  */
 export async function idempotent(
   request: FastifyRequest,
@@ -59,23 +62,38 @@ export async function idempotent(
   const scopeKey = `${userId ?? 'anon'}:${request.method}:${route}:${key}`;
   const requestHash = sha256(JSON.stringify(request.body ?? null));
 
-  const existing = await store.getIdempotency(scopeKey, now, ttlMs);
-  if (existing) {
-    if (existing.requestHash !== requestHash) {
-      throw apiErrors.conflict('Idempotency-Key was reused with a different request body');
-    }
-    return { statusCode: existing.statusCode, data: existing.responseData };
+  let pending = inFlight.get(store);
+  if (!pending) {
+    pending = new Map();
+    inFlight.set(store, pending);
   }
+  const previous = pending.get(scopeKey);
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => { release = resolve; });
+  pending.set(scopeKey, current);
+  if (previous) await previous;
+  try {
+    const existing = await store.getIdempotency(scopeKey, now, ttlMs);
+    if (existing) {
+      if (existing.requestHash !== requestHash) {
+        throw apiErrors.conflict('Idempotency-Key was reused with a different request body');
+      }
+      return { statusCode: existing.statusCode, data: existing.responseData };
+    }
 
-  const result = await execute();
-  await store.saveIdempotency({
-    scopeKey,
-    requestHash,
-    statusCode: result.statusCode,
-    responseData: result.data,
-    createdAt: now,
-  });
-  return result;
+    const result = await execute();
+    await store.saveIdempotency({
+      scopeKey,
+      requestHash,
+      statusCode: result.statusCode,
+      responseData: result.data,
+      createdAt: now,
+    });
+    return result;
+  } finally {
+    if (pending.get(scopeKey) === current) pending.delete(scopeKey);
+    release();
+  }
 }
 
 export function encodeCursor(offset: number): string {

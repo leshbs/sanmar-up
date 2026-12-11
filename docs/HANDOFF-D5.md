@@ -255,8 +255,22 @@ lebih dulu. Tes integrasi otomatis *skip* kalau `DATABASE_URL` tidak di-set.
 
 ## Follow-up berikutnya (prioritas)
 
+Pembaruan workspace: `HttpApiClient` sekarang menyediakan method quiz,
+challenge, tiket realtime, power-up, event, dan reward. `SocketClient` meminta
+tiket baru saat reconnect, membatasi cache deduplikasi, dan memanggil `onReady`
+untuk rekonsiliasi HTTP pada setiap koneksi. Pemanggil harus menghentikannya
+saat logout/pergantian akun, memuat ulang inbox pada `onReady`, dan memasangnya
+di UI; adapter ini belum menerapkan efek gameplay. Operasi create/ack challenge
+di `createOnlineOperations` mempertahankan key dan payload saat retry. Jalankan
+`npm run test:competitive-client -w @sanmar/client` untuk uji adapter.
+
+Belum ada perubahan pada penyimpanan power-up/reward: klaim power-up masih tidak
+menambah inventory dan kedua store tetap memory-only di mode Prisma. Jangan
+memakai respons claim sebagai bukti stok bertambah. Tanggal katalog Januari 2026
+telah lewat dan harus ditentukan bersama tim sebelum playtest.
+
 1. ~~WebSocket + `POST /api/realtime/ticket`~~ — **selesai**. Sisa pekerjaan:
-   klien `SocketClient.ts` (reconnect + dedupe `eventId`) di sisi D3/D5, dan
+   integrasi `SocketClient.ts` ke UI D3 (termasuk refetch saat reconnect), dan
    adapter WS untuk publikasi leaderboard/tower jika D4 mau memakainya.
 2. ~~Power-up~~ — **selesai**. Sisa pekerjaan: efek gameplay-nya (D2) dan
    halaman toko/inventory (D3). Reward bertipe `powerup` sekarang **hanya
@@ -286,9 +300,8 @@ lebih dulu. Tes integrasi otomatis *skip* kalau `DATABASE_URL` tidak di-set.
 - **D3**: power-up dan event/reward sudah bisa dipakai dari UI:
   `GET /api/powerups`, `GET /api/powerups/me/inventory`,
   `POST /api/powerups/:id/activate`, `GET /api/events`, `GET /api/rewards`,
-  `POST /api/rewards/:id/claim`. Belum ada method-nya di
-  `client/src/services/ApiClient.ts` — tambahkan di sana (jangan buat jalur
-  fetch sendiri) supaya mock dan implementasi nyata tidak berbeda.
+  `POST /api/rewards/:id/claim`. Method tersedia di
+  `client/src/services/ApiClient.ts`; mock harus mengikuti interface yang sama.
 - **D3**: gunakan tipe dari `@sanmar/shared`, jangan menyalin DTO. Socket sudah
   ada: `POST /api/realtime/ticket` lalu `ws://<host>/api/realtime` dengan pesan
   pertama `{ type: 'auth', ticket }`; siapkan reconnect dan dedupe `eventId`

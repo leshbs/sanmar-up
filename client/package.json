@@ -20,6 +20,7 @@
     "preview": "vite preview",
     "test:fake": "tsc -p tsconfig.json && node test-fake.mjs",
     "test:online": "npm run build -w @sanmar/shared && npm run build -w @sanmar/server && tsc -p tsconfig.json && node test-online.mjs",
+    "test:competitive-client": "npm run build -w @sanmar/shared && npm run build -w @sanmar/server && tsc -p tsconfig.json && node test-competitive-client.mjs",
     "test:competitive-pwa": "npm run build -w @sanmar/shared && npm run build -w @sanmar/client && node test-competitive-pwa.mjs"
   },
   "dependencies": {

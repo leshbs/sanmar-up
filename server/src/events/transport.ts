@@ -17,6 +17,15 @@ export interface EventTransport {
   publish(userId: string, event: SocketEvent<unknown>): void;
 }
 
+/** Allows services to be wired before the socket server is listening. */
+export class ForwardingEventTransport implements EventTransport {
+  target: EventTransport | null = null;
+
+  publish(userId: string, event: SocketEvent<unknown>): void {
+    this.target?.publish(userId, event);
+  }
+}
+
 export class MemoryEventTransport implements EventTransport {
   private readonly log: PublishedEvent[] = [];
 

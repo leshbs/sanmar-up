@@ -74,6 +74,30 @@ test('repeating a score submission with the same key does not duplicate records'
   assert.equal(json<ApiSuccess<Page<ScoreDto>>>(history).data.items.length, 1);
 });
 
+test('concurrent retries serialize and a conflicting body is rejected', async (t) => {
+  const { app } = await createTestContext();
+  t.after(() => app.close());
+  const account = await createAccount(app, 'idem_concurrent');
+  const session = await startSession(app, account.token);
+  await sendActions(app, account.token, session.sessionId, makeActions(5));
+  const request = {
+    method: 'POST' as const,
+    url: '/api/scores',
+    headers: { ...auth(account.token), 'idempotency-key': 'concurrent-score' },
+    payload: { sessionId: session.sessionId, heightM: 120, achievedAtTick: 50, lastActionSeq: 5 },
+  };
+  const [first, retry, conflict] = await Promise.all([
+    app.inject(request), app.inject(request),
+    app.inject({ ...request, payload: { ...request.payload, heightM: 121 } }),
+  ]);
+  assert.equal(first.statusCode, 201, first.body);
+  assert.equal(retry.statusCode, 201, retry.body);
+  assert.equal(json<ApiSuccess<ScoreDto>>(first).data.id, json<ApiSuccess<ScoreDto>>(retry).data.id);
+  assert.equal(conflict.statusCode, 409, conflict.body);
+  const history = await app.inject({ method: 'GET', url: '/api/scores', headers: auth(account.token) });
+  assert.equal(json<ApiSuccess<Page<ScoreDto>>>(history).data.items.length, 1);
+});
+
 test('idempotent action submission replays without re-appending', async (t) => {
   const { app } = await createTestContext();
   t.after(() => app.close());

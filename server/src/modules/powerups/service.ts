@@ -1,32 +1,10 @@
-import type { InventoryItemDto, PowerUpDto } from '@sanmar/shared';
+import type { InventoryItemDto, PowerUpDto, ActivePowerUpDto, PowerUpInventoryDto, PowerUpActivationDto } from '@sanmar/shared';
 import type { Clock } from '../../clock.js';
 import { apiErrors } from '../../errors.js';
 import type { PowerUpStore } from '../../store/powerups.js';
 import { POWER_UP_CATALOG, toPowerUpDto } from './bank.js';
 
 export type PowerUpActor = { id: string };
-
-export type ActivePowerUpDto = {
-  activationId: string;
-  powerUpId: string;
-  kind: PowerUpDto['kind'];
-  startedAt: string;
-  expiresAt: string;
-};
-
-export type PowerUpInventoryDto = {
-  items: InventoryItemDto[];
-  /** Only one power-up can run at a time, so this is a single record or null. */
-  active: ActivePowerUpDto | null;
-};
-
-export type PowerUpActivationDto = {
-  activationId: string;
-  powerUp: PowerUpDto;
-  startedAt: string;
-  expiresAt: string;
-  inventory: InventoryItemDto;
-};
 
 /** Rolling window for the per power-up usage limit. */
 const USAGE_WINDOW_MS = 86_400_000;
