@@ -383,7 +383,7 @@ test('inbox pagination and status filters', async (t) => {
 });
 
 test('leaderboard to acknowledged effect: two-account end-to-end', async (t) => {
-  const { app } = await createTestContext();
+  const { app, store } = await createTestContext();
   t.after(() => app.close());
   const challenger = await createAccount(app, 'flow_chal');
   const builder = await createAccount(app, 'flow_build');
@@ -391,7 +391,10 @@ test('leaderboard to acknowledged effect: two-account end-to-end', async (t) => 
   const session = await startSession(app, builder.token);
   await sendActions(app, builder.token, session.sessionId, makeActions(5));
   const score = await submitScore(app, builder.token, session.sessionId, 120, 5);
-  assert.equal(score.status, 'verified');
+  assert.equal(score.status, 'pending');
+  // Historical fixture for ranking; submission itself must remain pending.
+  await store.updateScore(score.id, { status: 'verified', verifiedAt: app.clock.now(), rejectionCode: null });
+  await store.setVerifiedPersonalBest(builder.userId, 120);
 
   const snapshot = await app.inject({
     method: 'PUT',

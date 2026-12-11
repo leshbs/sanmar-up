@@ -109,6 +109,7 @@ export type PlayerProfileDto = {
 export type SessionDto = {
   sessionId: string;
   seed: string;
+  engineVersion: string | null;
   rulesetId: string;
   rulesetVersion: string;
   config: RulesetConfig;
@@ -119,6 +120,7 @@ export type ActiveSessionDto = {
   /** Metadata only: not enough to restore a game or its physics state. */
   session: {
     sessionId: string;
+    engineVersion: string | null;
     rulesetId: string;
     rulesetVersion: string;
     startedAt: string;

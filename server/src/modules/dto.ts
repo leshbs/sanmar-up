@@ -5,6 +5,7 @@ export function toSessionDto(session: GameSessionRecord): SessionDto {
   return {
     sessionId: session.id,
     seed: session.seed,
+    engineVersion: session.engineVersion,
     rulesetId: session.rulesetId,
     rulesetVersion: session.rulesetVersion,
     config: session.config,

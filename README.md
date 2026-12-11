@@ -19,7 +19,7 @@ Repositori ini adalah monorepo TypeScript dengan Phaser 3, Matter.js, Vite, Fast
 
 ### Batasan penting
 
-- Server hanya memasukkan skor `verified` ke leaderboard, tetapi verifikasi saat ini masih berupa pemeriksaan kewajaran dasar; belum ada replay fisika penuh atau jaminan anti-cheat.
+- Skor baru tetap `pending` setelah pemeriksaan dasar; replay belum tersedia. Leaderboard masih dapat menampilkan skor lama `verified` yang hanya lolos pemeriksaan dasar, sehingga belum layak untuk kompetisi berhadiah.
 - Snapshot hanya merepresentasikan highest active chunk untuk tampilan, bukan bukti skor atau state lengkap untuk memulihkan permainan.
 - Event yang mengubah gameplay belum tersedia; perlu ruleset dan leaderboard terpisah. Sebagian efek gameplay belum didukung atau masih perlu kalibrasi, termasuk pemulihan saat client crash.
 - Mode `STORE=memory` kehilangan data saat server restart. Dengan `STORE=prisma`, data inti serta quiz/challenge menggunakan PostgreSQL, tetapi power-up, reward, tiket socket, dan transport realtime masih di memori proses. Redis belum digunakan oleh runtime.

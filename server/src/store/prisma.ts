@@ -54,6 +54,7 @@ function mapSession(row: SessionRow): GameSessionRecord {
   return {
     id: row.id,
     userId: row.userId,
+    engineVersion: row.engineVersion,
     rulesetId: row.rulesetId,
     rulesetVersion: row.rulesetVersion,
     seed: row.seed,
@@ -252,6 +253,7 @@ export class PrismaStore implements Store {
             data: {
               id: session.id,
               userId: session.userId,
+              engineVersion: session.engineVersion,
               rulesetId: session.rulesetId,
               rulesetVersion: session.rulesetVersion,
               seed: session.seed,

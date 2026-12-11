@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { powerUpParamsSchema } from '@sanmar/shared';
-import { parse, send } from '../../http.js';
+import { idempotent, parse, send } from '../../http.js';
 
 export async function powerUpRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/powerups', async (_request, reply) => {
@@ -18,6 +18,11 @@ export async function powerUpRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/api/powerups/:id/activate', { preHandler: app.authenticate }, async (request, reply) => {
     const { id } = parse(powerUpParamsSchema, request.params);
-    return send(reply, await app.powerUps.activate(request.user!.id, id), 201);
+    const userId = request.user!.id;
+    const result = await idempotent(request, app.store, userId, app.clock.now(), app.config.idempotencyTtlSec * 1000, async () => ({
+      statusCode: 201,
+      data: await app.powerUps.activate(userId, id),
+    }));
+    return send(reply, result.data, result.statusCode);
   });
 }

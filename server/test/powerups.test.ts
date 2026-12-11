@@ -147,6 +147,25 @@ test('activating a power-up starts the cooldown and blocks a second one', async 
   assert.equal(allowed.statusCode, 201, allowed.body);
 });
 
+test('activation retries with the same key return the same activation', async (t) => {
+  const { app } = await createTestContext();
+  t.after(() => app.close());
+  const player = await createAccount(app, 'puw_retry');
+  const request = () => app.inject({
+    method: 'POST', url: '/api/powerups/puw_slow_motion/activate',
+    headers: { ...auth(player.token), 'idempotency-key': 'activation-retry' },
+  });
+  const [first, retry] = await Promise.all([request(), request()]);
+  assert.equal(first.statusCode, 201, first.body);
+  assert.equal(retry.statusCode, 201, retry.body);
+  const a = json<ApiSuccess<PowerUpActivationDto>>(first).data;
+  const b = json<ApiSuccess<PowerUpActivationDto>>(retry).data;
+  assert.deepEqual(a, b);
+  const state = await inventory(app, player.token);
+  assert.equal(state.active?.activationId, a.activationId);
+  assert.equal(state.items.find(item => item.powerUpId === a.powerUp.powerUpId)?.usesRemaining, a.powerUp.usageLimit - 1);
+});
+
 test('the daily usage limit is enforced per power-up', async (t) => {
   const { app, clock } = await createTestContext();
   t.after(() => app.close());

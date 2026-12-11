@@ -21,3 +21,6 @@ export const LIMITS = {
 export const DEFAULT_RULESET_ID = 'standard' as const;
 
 export const REFRESH_COOKIE_NAME = 'sanmar_rt' as const;
+/** Identifies the gameplay implementation intended for new online sessions.
+ * A version identifier alone is not proof that a client used this engine. */
+export const GAME_ENGINE_VERSION = 'd2-matter-0.1.0';

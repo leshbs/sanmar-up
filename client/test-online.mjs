@@ -45,12 +45,12 @@ try {
  const actions=[{seq:1,tick:1,kind:'drop',payload:{}}]; const actionOp=ops.actions(id,actions); actions[0].kind='move';
  assert.equal((await retry(actionOp)).data.acceptedThroughSeq,1);
  const scoreOp=ops.score({sessionId:id,heightM:5,achievedAtTick:1,lastActionSeq:1});
- assert.equal((await retry(scoreOp)).data.status,'verified');
+ assert.equal((await retry(scoreOp)).data.status,'pending');
  const rejected=await ops.score({sessionId:id,heightM:5000,achievedAtTick:1,lastActionSeq:1})(); assert.equal(rejected.data.status,'rejected');
  const tower={rulesetId:'standard',rulesetVersion:'1.0.0',currentHeightM:5,totalBlockCount:1,clientRevision:1,activeChunk:{chunkIndex:0,startHeightM:0,endHeightM:100,blocks:[{id:'one',type:'T',xWorldPx:100,yFromChunkBottomWorldPx:40,rotationDeg:0}]}};
  assert.equal((await retry(ops.tower(id,tower))).data.revision,1);
  const snap=(await api.getPlayerTower(login.data.userId)).data.snapshot; assert.equal(snap.activeChunk.blocks[0].type,'T');
- const ranking=(await api.getLeaderboard({limit:1})).data; assert.equal(ranking.items[0].scoreHeightM,5); assert.equal(ranking.items[0].currentHeightM,5);
+ const ranking=(await api.getLeaderboard({limit:1})).data; assert.equal(ranking.items.length,0);
  const scores=(await api.listScores({limit:1})).data; assert.ok(scores.nextCursor); assert.equal((await api.listScores({limit:1,cursor:scores.nextCursor})).data.items.length,1);
  assert.equal((await retry(ops.finish(id,1))).data.status,'finished');
  assert.equal((await api.getActiveSession()).data.session,null);

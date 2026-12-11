@@ -74,6 +74,7 @@ model RefreshToken {
 model GameSession {
   id                String        @id
   userId            String
+  engineVersion     String?
   rulesetId         String
   rulesetVersion    String
   seed              String

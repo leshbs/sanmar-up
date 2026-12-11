@@ -8,8 +8,18 @@ import {
   type RewardClaimDto,
 } from '@sanmar/shared';
 import { auth, createAccount, createTestContext, json } from './helpers.js';
+import { EventService } from '../src/modules/events/service.js';
+import { MemoryRewardStore } from '../src/store/memory-rewards.js';
+import { FakeClock } from '../src/clock.js';
 
 const START = new Date('2026-01-01T12:00:00.000Z');
+
+test('gameplay events cannot use the standard or an unknown ruleset', () => {
+  const event = { eventId: 'evt_test', slug: 'test', title: 'Test', kind: 'gameplay' as const, rulesetId: 'standard', startsAt: START, endsAt: new Date(START.getTime() + 1000), modifiers: [], rewards: [] };
+  for (const rulesetId of ['standard', 'missing']) {
+    assert.throws(() => new EventService(new MemoryRewardStore(), new FakeClock(START), [{ ...event, rulesetId }]), /separate ruleset/);
+  }
+});
 
 type EventView = ApiSuccess<{ items: Array<Record<string, unknown>> }>;
 

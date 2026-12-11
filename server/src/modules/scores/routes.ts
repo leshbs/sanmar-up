@@ -12,10 +12,8 @@ import type { GameSessionRecord } from '../../store/types.js';
 import { toScoreDto } from '../dto.js';
 
 /**
- * Basic score-validation pass (contract section 8). It is deliberately not a
- * full replay simulation: it rejects obviously impossible submissions and lets
- * the rest through as `verified`. Stronger replay verification is a documented
- * follow-up (docs/adr/0002-score-verification.md).
+ * Reject obviously impossible submissions. Passing these checks is not replay
+ * verification; submissions remain pending until a replay verifier exists.
  */
 function basicVerification(
   session: GameSessionRecord,
@@ -73,13 +71,7 @@ export async function scoreRoutes(app: FastifyInstance): Promise<void> {
           return { statusCode: 201, data: toScoreDto(rejected) };
         }
 
-        const verified = await app.store.updateScore(created.id, {
-          status: 'verified',
-          verifiedAt: now,
-          rejectionCode: null,
-        });
-        await app.store.setVerifiedPersonalBest(userId, verified.heightM);
-        return { statusCode: 201, data: toScoreDto(verified) };
+        return { statusCode: 201, data: toScoreDto(created) };
       },
     );
     return send(reply, result.data, result.statusCode);

@@ -5,6 +5,7 @@ import {
   createSessionSchema,
   finishSessionSchema,
   getRuleset,
+  GAME_ENGINE_VERSION,
   LIMITS,
   sessionParamsSchema,
   towerSnapshotSchema,
@@ -41,6 +42,7 @@ export async function sessionRoutes(app: FastifyInstance): Promise<void> {
         const created = await app.store.createSession({
           id: newId('ses'),
           userId,
+          engineVersion: GAME_ENGINE_VERSION,
           rulesetId: ruleset.rulesetId,
           rulesetVersion: ruleset.rulesetVersion,
           seed: newSeed(),
@@ -62,6 +64,7 @@ export async function sessionRoutes(app: FastifyInstance): Promise<void> {
       session: session
         ? {
             sessionId: session.id,
+            engineVersion: session.engineVersion,
             rulesetId: session.rulesetId,
             rulesetVersion: session.rulesetVersion,
             startedAt: session.startedAt.toISOString(),

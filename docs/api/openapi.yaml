@@ -14,7 +14,8 @@ info:
     Current implementation only: active-session metadata and tower snapshots
     are not recovery checkpoints. Session creation returns a server seed, but
     the local gameplay client does not currently use it or submit its input log.
-    `verified` currently means basic plausibility checks, not replay validation.
+    New plausible scores remain pending. Historical verified scores passed only
+    basic plausibility checks and have not been validated by replay.
     Server replay, crash recovery, and replay-verified competitive scores are
     agreed targets, not capabilities of this API today. See
     docs/RENCANA-INTEGRASI-DAN-PENGUKURAN.md before changing the contract.
@@ -252,6 +253,7 @@ paths:
                         type: object
                         properties:
                           sessionId: { type: string }
+                          engineVersion: { type: string, nullable: true, description: Null for legacy sessions. }
                           rulesetId: { type: string }
                           rulesetVersion: { type: string }
                           startedAt: { type: string, format: date-time }
@@ -384,9 +386,9 @@ paths:
       tags: [scores]
       summary: Submit a candidate score for a session
       description: |
-        The server sets `achievedAt`. Basic verification runs synchronously and
-        returns `pending`, `verified` or `rejected`; only `verified` scores enter
-        the leaderboard. Full replay verification is future work.
+        The server sets `achievedAt`. Basic checks return `pending` or `rejected`;
+        only `verified` scores enter the leaderboard. Replay verification is
+        not implemented; historical verified scores lack replay evidence.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -974,9 +976,9 @@ paths:
     post:
       tags: [powerups]
       summary: Activate a power-up
-      description: Active effects and cooldown return 409; an exhausted rolling quota returns 429. This endpoint does not support idempotency keys.
+      description: Active effects and cooldown return 409; an exhausted rolling quota returns 429. Retries may reuse the same Idempotency-Key; crash-atomic replay across processes is not yet guaranteed.
       security: [{ bearerAuth: [] }]
-      parameters: [{ $ref: '#/components/parameters/ResourceId' }]
+      parameters: [{ $ref: '#/components/parameters/ResourceId' }, { $ref: '#/components/parameters/IdempotencyKey' }]
       responses:
         '201': { $ref: '#/components/responses/PowerUpActivation' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
@@ -1369,10 +1371,11 @@ components:
 
     Session:
       type: object
-      required: [sessionId, seed, rulesetId, rulesetVersion, config, startedAt]
+      required: [sessionId, seed, engineVersion, rulesetId, rulesetVersion, config, startedAt]
       properties:
         sessionId: { type: string }
         seed: { type: string }
+        engineVersion: { type: string, nullable: true, description: Intended engine version; not replay verification. }
         rulesetId: { type: string }
         rulesetVersion: { type: string }
         config: { $ref: '#/components/schemas/RulesetConfig' }

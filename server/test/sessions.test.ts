@@ -20,6 +20,7 @@ test('creates one active session, enforces ordering and finishes idempotently', 
   assert.match(session.sessionId, /^ses_/);
   assert.equal(session.rulesetId, 'standard');
   assert.equal(session.rulesetVersion, '1.0.0');
+  assert.equal(session.engineVersion, 'd2-matter-0.1.0');
   assert.equal(session.config.chunkHeightM, 100);
   assert.match(session.seed, /^[0-9a-f]{32}$/);
 
@@ -39,6 +40,7 @@ test('creates one active session, enforces ordering and finishes idempotently', 
   assert.equal(active.statusCode, 200);
   const activeBody = json<ApiSuccess<ActiveSessionDto>>(active);
   assert.equal(activeBody.data.session?.sessionId, session.sessionId);
+  assert.equal(activeBody.data.session?.engineVersion, session.engineVersion);
 
   const firstBatch = await sendActions(app, account.token, session.sessionId, makeActions(2));
   assert.deepEqual(firstBatch, { acceptedThroughSeq: 2 });

@@ -29,6 +29,31 @@ async function playerWithSession(
   return { account, session };
 }
 
+// Seed historical verified records only to exercise ranking independently of
+// the submission endpoint, which cannot verify scores without a replay.
+async function seedVerified(app: Awaited<ReturnType<typeof createTestContext>>['app'], token: string, sessionId: string, height: number, seq: number) {
+  const score = await submitScore(app, token, sessionId, height, seq);
+  assert.equal(score.status, 'pending');
+  const session = await app.store.findSessionById(sessionId);
+  assert.ok(session);
+  await app.store.updateScore(score.id, { status: 'verified', verifiedAt: app.clock.now(), rejectionCode: null });
+  await app.store.setVerifiedPersonalBest(session.userId, height);
+  return { ...score, status: 'verified' as const };
+}
+
+test('plausible scores remain pending and never enter the leaderboard', async (t) => {
+  const { app } = await createTestContext();
+  t.after(() => app.close());
+  const player = await playerWithSession(app, 'pending_score');
+  const score = await submitScore(app, player.account.token, player.session.sessionId, 100, 5);
+  assert.equal(score.status, 'pending');
+  assert.equal(score.verifiedAt, null);
+  const board = await app.inject({ method: 'GET', url: '/api/leaderboard/global', headers: auth(player.account.token) });
+  assert.equal(json<ApiSuccess<Page<LeaderboardEntry>>>(board).data.items.length, 0);
+  const profile = await app.inject({ method: 'GET', url: '/api/player/profile', headers: auth(player.account.token) });
+  assert.equal(json<ApiSuccess<PlayerProfileDto>>(profile).data.verifiedPersonalBestM, null);
+});
+
 test('verified scores update profile best and rank by height then earliest time', async (t) => {
   const { app, clock } = await createTestContext();
   t.after(() => app.close());
@@ -36,13 +61,13 @@ test('verified scores update profile best and rank by height then earliest time'
   const a = await playerWithSession(app, 'lb_a');
   const b = await playerWithSession(app, 'lb_b');
 
-  const aScore = await submitScore(app, a.account.token, a.session.sessionId, 100, 5);
+  const aScore = await seedVerified(app, a.account.token, a.session.sessionId, 100, 5);
   assert.equal(aScore.status, 'verified');
   assert.equal(aScore.rejectionCode, null);
 
   // A is achieved first, which breaks the equal-height tie in A's favour.
   clock.advanceMs(1000);
-  const bScore = await submitScore(app, b.account.token, b.session.sessionId, 100, 5);
+  const bScore = await seedVerified(app, b.account.token, b.session.sessionId, 100, 5);
   assert.equal(bScore.status, 'verified');
 
   // Same height: the earlier achievedAt wins, so A is rank 1.
@@ -62,7 +87,7 @@ test('verified scores update profile best and rank by height then earliest time'
   );
 
   // B overtakes by height.
-  await submitScore(app, b.account.token, b.session.sessionId, 150, 5);
+  await seedVerified(app, b.account.token, b.session.sessionId, 150, 5);
   board = await app.inject({
     method: 'GET',
     url: '/api/leaderboard/global',
@@ -98,10 +123,10 @@ test('rolling 24h window expires the best score and falls back correctly', async
   t.after(() => app.close());
   const a = await playerWithSession(app, 'lb_rolling');
 
-  await submitScore(app, a.account.token, a.session.sessionId, 100, 5);
+  await seedVerified(app, a.account.token, a.session.sessionId, 100, 5);
 
   clock.advanceHours(12);
-  const best = await submitScore(app, a.account.token, a.session.sessionId, 200, 5);
+  const best = await seedVerified(app, a.account.token, a.session.sessionId, 200, 5);
   assert.equal(best.status, 'verified');
 
   // 25h after the first score: the 100 has expired, the 200 is still inside 24h.
@@ -134,7 +159,7 @@ test('rolling 24h window expires the best score and falls back correctly', async
   assert.equal(page.items[0]?.scoreHeightM, 200);
 
   // A fresh score re-enters the 24h window.
-  await submitScore(app, a.account.token, a.session.sessionId, 50, 5);
+  await seedVerified(app, a.account.token, a.session.sessionId, 50, 5);
   board = await app.inject({
     method: 'GET',
     url: '/api/leaderboard/global?window=24h',
@@ -201,7 +226,7 @@ test('leaderboard pagination and own-rank lookup work', async (t) => {
     ['page_c', 100],
   ] as const) {
     const player = await playerWithSession(app, suffix);
-    await submitScore(app, player.account.token, player.session.sessionId, height, 5);
+    await seedVerified(app, player.account.token, player.session.sessionId, height, 5);
     players.push(player);
   }
 

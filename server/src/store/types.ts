@@ -28,6 +28,7 @@ export type RefreshTokenRecord = {
 export type GameSessionRecord = {
   id: string;
   userId: string;
+  engineVersion: string | null;
   rulesetId: string;
   rulesetVersion: string;
   seed: string;

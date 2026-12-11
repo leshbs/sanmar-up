@@ -75,10 +75,12 @@ $score = Invoke-SanmarApi -Method POST -Path '/api/scores' -Body @{
     lastActionSeq  = 5
 } -Token $token
 Write-Host "6. score .......... ok (status=$($score.data.status), height=$($score.data.heightM)m)"
+if ($score.data.status -ne 'pending') { throw 'Expected score to remain pending until replay verification' }
 
 $board = Invoke-SanmarApi -Method GET -Path '/api/leaderboard/global?window=all_time&limit=5' -Token $token
 $entry = $board.data.items | Where-Object { $_.userId -eq $login.data.userId } | Select-Object -First 1
-Write-Host "7. leaderboard .... ok (rank=$($entry.rank), score=$($entry.scoreHeightM)m)"
+if ($entry) { throw 'Pending score must not enter the leaderboard' }
+Write-Host '7. leaderboard .... ok (pending score excluded)'
 
 $profile = Invoke-SanmarApi -Method GET -Path '/api/player/profile' -Token $token
 Write-Host "8. profile ........ ok (best=$($profile.data.verifiedPersonalBestM)m)"

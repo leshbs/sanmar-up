@@ -1,4 +1,4 @@
-import type { GameEventView, RewardClaimDto, RewardDto, RewardStatus } from '@sanmar/shared';
+import { DEFAULT_RULESET_ID, getRuleset, type GameEventView, type RewardClaimDto, type RewardDto, type RewardStatus } from '@sanmar/shared';
 import type { Clock } from '../../clock.js';
 import { apiErrors } from '../../errors.js';
 import { newId } from '../../ids.js';
@@ -34,7 +34,13 @@ export class EventService {
     private readonly store: RewardStore,
     private readonly clock: Clock,
     private readonly catalog: readonly GameEventRecord[] = EVENT_CATALOG,
-  ) {}
+  ) {
+    for (const event of catalog) {
+      if (event.kind === 'gameplay' && (event.rulesetId === DEFAULT_RULESET_ID || !getRuleset(event.rulesetId))) {
+        throw new Error(`Gameplay event ${event.slug} requires a registered, separate ruleset`);
+      }
+    }
+  }
 
   list(): GameEventView[] {
     const now = this.clock.now();

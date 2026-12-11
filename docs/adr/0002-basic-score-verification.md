@@ -1,6 +1,6 @@
 # ADR 0002 — Basic score verification only
 
-- Status: accepted for the one-day build, with follow-up required
+- Status: superseded for new submissions; replay verification is not implemented
 - Owner: D4 (Matthew), reviewed with D2
 - Date: 2026-12-11
 
@@ -21,10 +21,13 @@ Every `POST /api/scores`:
    - `heightM` finite, ≥ `score.minHeightM`, ≤ ruleset `maxHeightM`.
    - `lastActionSeq` ≤ the session's `acceptedThroughSeq`.
    - `heightM` ≤ `lastActionSeq × score.maxHeightMPerAcceptedAction`.
-4. Becomes `rejected` with a `rejectionCode`, or `verified` when the checks pass.
-5. On verification, updates the player's verified personal best if higher.
+4. Becomes `rejected` with a `rejectionCode`, or remains `pending` when the checks pass.
+5. No automatic transition to `verified` occurs: a replay verifier is not yet implemented.
 
-Only `verified` scores are read by the leaderboard.
+Only `verified` scores are read by the leaderboard. Existing verified records
+were created under the former basic-check policy and lack replay evidence;
+they are not retroactively changed by this deployment. They must be isolated or
+reverified before a leaderboard can be used for competitive rewards.
 
 ## Consequences
 
