@@ -7,8 +7,8 @@ export function renderCompetitiveDemo(data:CompetitiveDemo):string {
  const events=data.events.map(e=>`<article class="demo-item"><strong>${escape(e.title)}</strong><p>Contoh event · ${escape(e.kind)}</p><small>Jadwal contoh; belum terhubung.</small></article>`).join('');
  const rewards=data.rewards.map(r=>`<article class="demo-item"><strong>${escape(r.kind)} contoh</strong><p>${rewardStatus[r.status]}</p><button class="small-button" disabled>Belum dapat diklaim</button></article>`).join('');
  const notices=data.notices.map(()=>'<article class="demo-item"><strong>Hadiah contoh terbuka</strong><p>Notifikasi contoh, bukan pemberitahuan akun.</p></article>').join('');
- const section=(title:string,content:string)=>`<section class="online-card"><h2>${title}</h2>${content||'<p class="muted">Tidak ada contoh.</p>'}</section>`;
- return section('Inventori',inventory)+section('Power-up',powers)+section('Event',events)+section('Reward',rewards)+section('Notifikasi',notices);
+ const section=(title:string,content:string,icon:string)=>`<section class="online-card"><h2 class="section-heading"><img class="section-icon" src="/assets/competitive/${icon}" alt="" aria-hidden="true">${title}</h2>${content||'<p class="muted">Tidak ada contoh.</p>'}</section>`;
+ return section('Inventori',inventory,'09-inventory.svg')+section('Power-up',powers,'08-power-up.svg')+section('Event',events,'10-event.svg')+section('Reward',rewards,'11-reward.svg')+section('Notifikasi',notices,'12-notifikasi.svg');
 }
 export class CompetitiveScreen {
  private disposed=false;

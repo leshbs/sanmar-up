@@ -177,6 +177,23 @@ export type InventoryItemDto = {
   cooldownEndsAt: string | null;
 };
 
+export type ActivePowerUpDto = {
+  activationId: string;
+  powerUpId: string;
+  kind: PowerUpKind;
+  startedAt: string;
+  expiresAt: string;
+};
+
+export type PowerUpInventoryDto = { items: InventoryItemDto[]; active: ActivePowerUpDto | null };
+export type PowerUpActivationDto = {
+  activationId: string;
+  powerUp: PowerUpDto;
+  startedAt: string;
+  expiresAt: string;
+  inventory: InventoryItemDto;
+};
+
 /* ------------------------------------------------------------------ */
 /* Events and rewards                                                  */
 /* ------------------------------------------------------------------ */
@@ -229,6 +246,12 @@ export type GameEventDto = {
   endsAt: string;
   modifiers: EventModifierDto[];
   rewards: RewardDto[];
+};
+
+export type GameEventView = GameEventDto & { state: 'upcoming' | 'active' | 'ended' };
+export type RewardClaimDto = {
+  reward: RewardDto;
+  powerUp: { kind: PowerUpKind | null; amount: number } | null;
 };
 
 /* ------------------------------------------------------------------ */

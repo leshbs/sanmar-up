@@ -86,15 +86,15 @@ try {
   const challenge=await online.createChallenge({token:challengeToken,targetUserId:targetUser.data.userId})();
   assert.equal(challenge.data.status,'pending'); assert.equal(challenge.data.effect.expiresAt,null);
   assert.equal((await d5api.getChallenge(challenge.data.challengeId)).data.target.userId,targetUser.data.userId);
-  assert.equal((await d5api.listChallengeInbox({status:'pending'})).data.items.length,0,'sender inbox stays empty');
+  assert.equal((await d5api.getChallengeInbox({status:'pending'})).data.items.length,0,'sender inbox stays empty');
   /* Only the target acknowledges, and only then does the effect get a window. */
   const login2=await targetApi.login({email:'target@example.com',password:'password123'});
   const targetClient=new HttpApiClient({baseUrl:'',fetchImpl,getAccessToken:()=>login2.data.accessToken,onTokens:()=>{}});
-  const targetInbox=await targetClient.listChallengeInbox({status:'pending'});
+  const targetInbox=await targetClient.getChallengeInbox({status:'pending'});
   assert.equal(targetInbox.data.items.length,1);
-  const ack=await targetClient.ackChallenge(challenge.data.challengeId,'applied');
+  const ack=await targetClient.acknowledgeChallenge(challenge.data.challengeId,'applied');
   assert.equal(ack.data.status,'applied'); assert.ok(ack.data.effect.startsAt); assert.ok(ack.data.effect.expiresAt);
-  assert.equal((await targetClient.ackChallenge(challenge.data.challengeId,'applied')).data.status,'applied','idempotent ack');
+  assert.equal((await targetClient.acknowledgeChallenge(challenge.data.challengeId,'applied')).data.status,'applied','idempotent ack');
 
   const powerUps=await d5api.listPowerUps();
   assert.equal(powerUps.data.items.length,9);
@@ -112,11 +112,11 @@ try {
   /* Realtime: the ticket authenticates the socket, and the handshake ends in ready. */
   const received=[];
   const port=realtimeServer.port;
-  const socketClient=new SocketClient({url:`ws://127.0.0.1:${port}/api/realtime`,tickets:d5api,onEvent:event=>received.push(event),createSocket:url=>new WebSocket(url)});
-  await socketClient.connect();
+  const socketClient=new SocketClient({url:`ws://127.0.0.1:${port}/api/realtime`,api:d5api,onEvent:event=>received.push(event),createSocket:url=>new WebSocket(url)});
+  await socketClient.start();
   for(let i=0;i<100&&socketClient.getStatus()!=='ready';i++) await new Promise(r=>setTimeout(r,20));
   assert.equal(socketClient.getStatus(),'ready');
-  socketClient.disconnect();
+  socketClient.stop();
   assert.equal(socketClient.getStatus(),'stopped');
  } finally {await realtimeServer.close();}
  console.log('Online client: auth, refresh/logout, conflict, retries, score, pagination, leaderboard and snapshot passed');

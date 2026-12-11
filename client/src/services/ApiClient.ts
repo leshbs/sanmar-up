@@ -11,18 +11,22 @@ import type {
   ChallengeStatus,
   CreateChallengeDto,
   FinishSessionDto,
-  GameEventDto,
+  GameEventView,
   InventoryItemDto,
   LeaderboardEntry,
   LeaderboardWindow,
   LoginDto,
   Page,
   PlayerProfileDto,
-  QuizCategory,
+  PowerUpActivationDto,
   PowerUpDto,
+  PowerUpInventoryDto,
   QuizAttemptDto,
+  QuizCategory,
+  QuizOptionIndex,
   RegisterDto,
   RegisterResultDto,
+  RewardClaimDto,
   RewardDto,
   ScoreDto,
   SessionDto,
@@ -38,6 +42,22 @@ import { API_VERSION } from '@sanmar/shared';
  * production adapter; D3 can swap in a MockApiClient with the same surface.
  */
 export interface ApiClient {
+  startQuizAttempt(category?: QuizCategory, idempotencyKey?: string): Promise<ApiSuccess<QuizAttemptDto>>;
+  getQuizAttempt(id: string): Promise<ApiSuccess<QuizAttemptDto>>;
+  answerQuizAttempt(id: string, optionIndex: QuizOptionIndex, idempotencyKey?: string): Promise<ApiSuccess<AnswerQuizAttemptDto>>;
+  createChallenge(input: CreateChallengeDto, idempotencyKey?: string): Promise<ApiSuccess<ChallengeDto>>;
+  getChallengeInbox(params?: { status?: ChallengeStatus; cursor?: string; limit?: number }): Promise<ApiSuccess<Page<ChallengeDto>>>;
+  getChallenge(id: string): Promise<ApiSuccess<ChallengeDto>>;
+  acknowledgeChallenge(id: string, outcome: AckChallengeOutcome, idempotencyKey?: string): Promise<ApiSuccess<ChallengeDto>>;
+  createSocketTicket(): Promise<ApiSuccess<SocketTicketDto>>;
+  listPowerUps(): Promise<ApiSuccess<{ items: PowerUpDto[] }>>;
+  getPowerUp(id: string): Promise<ApiSuccess<PowerUpDto>>;
+  getPowerUpInventory(): Promise<ApiSuccess<PowerUpInventoryDto>>;
+  activatePowerUp(id: string, idempotencyKey?: string): Promise<ApiSuccess<PowerUpActivationDto>>;
+  listEvents(): Promise<ApiSuccess<{ items: GameEventView[] }>>;
+  getEvent(id: string): Promise<ApiSuccess<GameEventView>>;
+  listRewards(): Promise<ApiSuccess<{ items: RewardDto[] }>>;
+  claimReward(id: string, idempotencyKey?: string): Promise<ApiSuccess<RewardClaimDto>>;
   register(input: RegisterDto): Promise<ApiSuccess<RegisterResultDto>>;
   login(input: LoginDto): Promise<ApiSuccess<AuthTokensDto>>;
   refresh(): Promise<ApiSuccess<AuthTokensDto>>;
@@ -86,89 +106,13 @@ export interface ApiClient {
     rulesetId?: string;
   }): Promise<ApiSuccess<{ entry: LeaderboardEntry | null }>>;
 
-  /* ---------------- Quiz (D5) ---------------- */
-  startQuizAttempt(
-    body?: { category?: QuizCategory },
-    idempotencyKey?: string,
-  ): Promise<ApiSuccess<QuizAttemptDto>>;
-  getQuizAttempt(attemptId: string): Promise<ApiSuccess<QuizAttemptDto>>;
-  answerQuizAttempt(
-    attemptId: string,
-    optionIndex: 0 | 1 | 2 | 3,
-    idempotencyKey?: string,
-  ): Promise<ApiSuccess<AnswerQuizAttemptDto>>;
-
-  /* ---------------- Challenges (D5) ---------------- */
-  listChallengeInbox(params?: {
-    status?: ChallengeStatus;
-    cursor?: string;
-    limit?: number;
-  }): Promise<ApiSuccess<Page<ChallengeDto>>>;
-  getChallenge(challengeId: string): Promise<ApiSuccess<ChallengeDto>>;
-  createChallenge(
-    input: CreateChallengeDto,
-    idempotencyKey?: string,
-  ): Promise<ApiSuccess<ChallengeDto>>;
-  /** Acknowledging twice with the same outcome replays the stored answer. */
-  ackChallenge(
-    challengeId: string,
-    outcome: AckChallengeOutcome,
-    idempotencyKey?: string,
-  ): Promise<ApiSuccess<ChallengeDto>>;
-
-  /* ---------------- Power-ups (D5) ---------------- */
-  listPowerUps(): Promise<ApiSuccess<{ items: PowerUpDto[] }>>;
-  getPowerUp(powerUpId: string): Promise<ApiSuccess<PowerUpDto>>;
-  getPowerUpInventory(): Promise<ApiSuccess<PowerUpInventoryDto>>;
-  activatePowerUp(
-    powerUpId: string,
-    idempotencyKey?: string,
-  ): Promise<ApiSuccess<PowerUpActivationDto>>;
-
-  /* ---------------- Events and rewards (D5) ---------------- */
-  listEvents(): Promise<ApiSuccess<{ items: GameEventViewDto[] }>>;
-  getEvent(eventId: string): Promise<ApiSuccess<GameEventViewDto>>;
-  listRewards(): Promise<ApiSuccess<{ items: RewardDto[] }>>;
   /** Claiming twice returns the same answer, never a second reward. */
   claimReward(
     rewardId: string,
     idempotencyKey?: string,
   ): Promise<ApiSuccess<RewardClaimDto>>;
-
-  /* ---------------- Realtime (D5) ---------------- */
-  /** Single-use ticket for the first WebSocket message; expires in 30 seconds. */
-  createSocketTicket(): Promise<ApiSuccess<SocketTicketDto>>;
+  register(input: RegisterDto): Promise<ApiSuccess<RegisterResultDto>>;
 }
-
-/** `GET /api/powerups/me/inventory`: server shape, not part of the shared contract yet. */
-export type PowerUpInventoryDto = {
-  items: InventoryItemDto[];
-  active: {
-    activationId: string;
-    powerUpId: string;
-    kind: PowerUpDto['kind'];
-    startedAt: string;
-    expiresAt: string;
-  } | null;
-};
-
-/** A public event plus its state, which is computed on the server at read time. */
-export type GameEventViewDto = GameEventDto & { state: 'upcoming' | 'active' | 'ended' };
-
-/** `POST /api/powerups/:id/activate`: server shape, not part of the shared contract yet. */
-export type PowerUpActivationDto = {
-  activationId: string;
-  powerUp: PowerUpDto;
-  startedAt: string;
-  expiresAt: string;
-  inventory: InventoryItemDto;
-};
-
-/** `POST /api/rewards/:id/claim`: idempotent, so a replay returns the same claim. */
-export type RewardClaimDto = {
-  reward: RewardDto;
-  powerUp: { kind: PowerUpDto['kind']; amount: number } | null;
-};
 
 export class ApiClientError extends Error {
   readonly status: number;
@@ -213,6 +157,62 @@ export class HttpApiClient implements ApiClient {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.getAccessToken = options.getAccessToken ?? (() => null);
     this.onTokens = options.onTokens ?? (() => undefined);
+  }
+
+  startQuizAttempt(category?: QuizCategory, idempotencyKey?: string): Promise<ApiSuccess<QuizAttemptDto>> {
+    return this.request('POST', '/api/quiz/attempts', { body: category ? { category } : {}, idempotencyKey });
+  }
+  getQuizAttempt(id: string): Promise<ApiSuccess<QuizAttemptDto>> {
+    return this.request('GET', `/api/quiz/attempts/${encodeURIComponent(id)}`);
+  }
+  answerQuizAttempt(id: string, optionIndex: QuizOptionIndex): Promise<ApiSuccess<AnswerQuizAttemptDto>> {
+    return this.request('POST', `/api/quiz/attempts/${encodeURIComponent(id)}/answer`, { body: { optionIndex } });
+  }
+  createChallenge(input: CreateChallengeDto, idempotencyKey?: string): Promise<ApiSuccess<ChallengeDto>> {
+    return this.request('POST', '/api/challenges', { body: input, idempotencyKey });
+  }
+  getChallengeInbox(params: { status?: ChallengeStatus; cursor?: string; limit?: number } = {}): Promise<ApiSuccess<Page<ChallengeDto>>> {
+    return this.request('GET', `/api/challenges/inbox${buildQuery(params)}`);
+  }
+  getChallenge(id: string): Promise<ApiSuccess<ChallengeDto>> {
+    return this.request('GET', `/api/challenges/${encodeURIComponent(id)}`);
+  }
+  acknowledgeChallenge(id: string, outcome: AckChallengeOutcome, idempotencyKey?: string): Promise<ApiSuccess<ChallengeDto>> {
+    return this.request('POST', `/api/challenges/${encodeURIComponent(id)}/ack`, { body: { outcome }, idempotencyKey });
+  }
+  createSocketTicket(): Promise<ApiSuccess<SocketTicketDto>> {
+    return this.request('POST', '/api/realtime/ticket');
+  }
+
+  /* ---------------- Power-ups (D5) ---------------- */
+  /** `auth: false`: the catalog is public, so it also renders before login. */
+  listPowerUps(): Promise<ApiSuccess<{ items: PowerUpDto[] }>> {
+    return this.request('GET', '/api/powerups', { auth: false });
+  }
+  getPowerUp(id: string): Promise<ApiSuccess<PowerUpDto>> {
+    return this.request('GET', `/api/powerups/${encodeURIComponent(id)}`, { auth: false });
+  }
+  getPowerUpInventory(): Promise<ApiSuccess<PowerUpInventoryDto>> {
+    return this.request('GET', '/api/powerups/me/inventory');
+  }
+  /** 409 while a power-up is still running or cooling down, 429 when the daily quota is spent. */
+  activatePowerUp(id: string, idempotencyKey?: string): Promise<ApiSuccess<PowerUpActivationDto>> {
+    return this.request('POST', `/api/powerups/${encodeURIComponent(id)}/activate`, { idempotencyKey });
+  }
+
+  /* ---------------- Events and rewards (D5) ---------------- */
+  listEvents(): Promise<ApiSuccess<{ items: GameEventView[] }>> {
+    return this.request('GET', '/api/events', { auth: false });
+  }
+  getEvent(id: string): Promise<ApiSuccess<GameEventView>> {
+    return this.request('GET', `/api/events/${encodeURIComponent(id)}`, { auth: false });
+  }
+  listRewards(): Promise<ApiSuccess<{ items: RewardDto[] }>> {
+    return this.request('GET', '/api/rewards');
+  }
+  /** Idempotent: replaying a claim returns the same reward, never a second one. */
+  claimReward(id: string, idempotencyKey?: string): Promise<ApiSuccess<RewardClaimDto>> {
+    return this.request('POST', `/api/rewards/${encodeURIComponent(id)}/claim`, { idempotencyKey });
   }
 
   private async request<T>(
@@ -406,120 +406,5 @@ export class HttpApiClient implements ApiClient {
         rulesetId: params.rulesetId,
       })}`,
     );
-  }
-  /* ---------------- Quiz (D5) ---------------- */
-  startQuizAttempt(
-    body: { category?: QuizCategory } = {},
-    idempotencyKey?: string,
-  ): Promise<ApiSuccess<QuizAttemptDto>> {
-    return this.request('POST', '/api/quiz/attempts', {
-      body,
-      ...(idempotencyKey ? { idempotencyKey } : {}),
-    });
-  }
-
-  getQuizAttempt(attemptId: string): Promise<ApiSuccess<QuizAttemptDto>> {
-    return this.request('GET', `/api/quiz/attempts/${encodeURIComponent(attemptId)}`);
-  }
-
-  answerQuizAttempt(
-    attemptId: string,
-    optionIndex: 0 | 1 | 2 | 3,
-    idempotencyKey?: string,
-  ): Promise<ApiSuccess<AnswerQuizAttemptDto>> {
-    return this.request('POST', `/api/quiz/attempts/${encodeURIComponent(attemptId)}/answer`, {
-      body: { optionIndex },
-      ...(idempotencyKey ? { idempotencyKey } : {}),
-    });
-  }
-
-  /* ---------------- Challenges (D5) ---------------- */
-  listChallengeInbox(params: {
-    status?: ChallengeStatus;
-    cursor?: string;
-    limit?: number;
-  } = {}): Promise<ApiSuccess<Page<ChallengeDto>>> {
-    return this.request(
-      'GET',
-      `/api/challenges/inbox${buildQuery({
-        status: params.status,
-        cursor: params.cursor,
-        limit: params.limit,
-      })}`,
-    );
-  }
-
-  getChallenge(challengeId: string): Promise<ApiSuccess<ChallengeDto>> {
-    return this.request('GET', `/api/challenges/${encodeURIComponent(challengeId)}`);
-  }
-
-  createChallenge(
-    input: CreateChallengeDto,
-    idempotencyKey?: string,
-  ): Promise<ApiSuccess<ChallengeDto>> {
-    return this.request('POST', '/api/challenges', {
-      body: input,
-      ...(idempotencyKey ? { idempotencyKey } : {}),
-    });
-  }
-
-  ackChallenge(
-    challengeId: string,
-    outcome: AckChallengeOutcome,
-    idempotencyKey?: string,
-  ): Promise<ApiSuccess<ChallengeDto>> {
-    return this.request('POST', `/api/challenges/${encodeURIComponent(challengeId)}/ack`, {
-      body: { outcome },
-      ...(idempotencyKey ? { idempotencyKey } : {}),
-    });
-  }
-
-  /* ---------------- Power-ups (D5) ---------------- */
-  listPowerUps(): Promise<ApiSuccess<{ items: PowerUpDto[] }>> {
-    return this.request('GET', '/api/powerups');
-  }
-
-  getPowerUp(powerUpId: string): Promise<ApiSuccess<PowerUpDto>> {
-    return this.request('GET', `/api/powerups/${encodeURIComponent(powerUpId)}`);
-  }
-
-  getPowerUpInventory(): Promise<ApiSuccess<PowerUpInventoryDto>> {
-    return this.request('GET', '/api/powerups/me/inventory');
-  }
-
-  activatePowerUp(
-    powerUpId: string,
-    idempotencyKey?: string,
-  ): Promise<ApiSuccess<PowerUpActivationDto>> {
-    return this.request('POST', `/api/powerups/${encodeURIComponent(powerUpId)}/activate`, {
-      ...(idempotencyKey ? { idempotencyKey } : {}),
-    });
-  }
-
-  /* ---------------- Events and rewards (D5) ---------------- */
-  listEvents(): Promise<ApiSuccess<{ items: GameEventViewDto[] }>> {
-    return this.request('GET', '/api/events');
-  }
-
-  getEvent(eventId: string): Promise<ApiSuccess<GameEventViewDto>> {
-    return this.request('GET', `/api/events/${encodeURIComponent(eventId)}`);
-  }
-
-  listRewards(): Promise<ApiSuccess<{ items: RewardDto[] }>> {
-    return this.request('GET', '/api/rewards');
-  }
-
-  claimReward(
-    rewardId: string,
-    idempotencyKey?: string,
-  ): Promise<ApiSuccess<RewardClaimDto>> {
-    return this.request('POST', `/api/rewards/${encodeURIComponent(rewardId)}/claim`, {
-      ...(idempotencyKey ? { idempotencyKey } : {}),
-    });
-  }
-
-  /* ---------------- Realtime (D5) ---------------- */
-  createSocketTicket(): Promise<ApiSuccess<SocketTicketDto>> {
-    return this.request('POST', '/api/realtime/ticket');
   }
 }

@@ -57,10 +57,10 @@ function client(options: {
   const received: unknown[] = [];
   const statuses = options.statuses ?? [];
   const tickets: string[] = [];
-  let reconnectCalls = 0;
+  let readyCalls = 0;
   const socketClient = new SocketClient({
     url: 'ws://test/api/realtime',
-    tickets: {
+    api: {
       createSocketTicket: async () => {
         if (options.ticketFails) throw new Error('no ticket');
         const ticket = `wst_${tickets.length + 1}`;
@@ -70,8 +70,8 @@ function client(options: {
     },
     onEvent: (event) => received.push(event),
     onStatus: (status) => statuses.push(status),
-    onReconnect: () => {
-      reconnectCalls += 1;
+    onReady: () => {
+      readyCalls += 1;
     },
     createSocket: (url) => {
       const socket = new FakeSocket(url, sockets);
@@ -87,8 +87,8 @@ function client(options: {
     received,
     statuses,
     tickets,
-    get reconnectCalls() {
-      return reconnectCalls;
+    get readyCalls() {
+      return readyCalls;
     },
   };
 }
@@ -99,7 +99,7 @@ const createClient = client;
 
 test('the ticket is the first message and never part of the URL', async () => {
   const ctx = createClient();
-  await ctx.socketClient.connect();
+  await ctx.socketClient.start();
   const socket = ctx.sockets[0];
   assert.ok(socket);
   assert.equal(socket.url.includes('wst_'), false);
@@ -108,13 +108,13 @@ test('the ticket is the first message and never part of the URL', async () => {
   assert.deepEqual(JSON.parse(socket.sent[0]!), { type: 'auth', ticket: 'wst_1' });
   socket.push({ type: 'ready', userId: 'usr_1', apiVersion: 1 });
   assert.equal(ctx.socketClient.getStatus(), 'ready');
-  assert.equal(ctx.reconnectCalls, 0);
-  ctx.socketClient.disconnect();
+  assert.equal(ctx.readyCalls, 1);
+  ctx.socketClient.stop();
 });
 
 test('the same eventId is delivered once', async () => {
   const ctx = createClient();
-  await ctx.socketClient.connect();
+  await ctx.socketClient.start();
   const socket = ctx.sockets[0]!;
   socket.accept();
   socket.push(frame('evt_1'));
@@ -122,12 +122,12 @@ test('the same eventId is delivered once', async () => {
   socket.push(frame('evt_2', 'challenge:resolved'));
   assert.equal(ctx.received.length, 2);
   assert.equal(ctx.received[0] && isSocketEvent(ctx.received[0] as never, 'challenge:received'), true);
-  ctx.socketClient.disconnect();
+  ctx.socketClient.stop();
 });
 
 test('a dropped connection re-handshakes with a fresh ticket and refetches', async () => {
   const ctx = createClient();
-  await ctx.socketClient.connect();
+  await ctx.socketClient.start();
   const first = ctx.sockets[0]!;
   first.accept();
   first.push({ type: 'ready', userId: 'usr_1', apiVersion: 1 });
@@ -139,13 +139,13 @@ test('a dropped connection re-handshakes with a fresh ticket and refetches', asy
   second.accept();
   assert.deepEqual(JSON.parse(second.sent[0]!), { type: 'auth', ticket: 'wst_2' });
   second.push({ type: 'ready', userId: 'usr_1', apiVersion: 1 });
-  assert.equal(ctx.reconnectCalls, 1);
-  ctx.socketClient.disconnect();
+  assert.equal(ctx.readyCalls, 2, 'onReady runs on the first connect and after every reconnect');
+  ctx.socketClient.stop();
 });
 
 test('an invalid message closes the client instead of looping', async () => {
   const ctx = createClient();
-  await ctx.socketClient.connect();
+  await ctx.socketClient.start();
   const socket = ctx.sockets[0]!;
   socket.accept();
   socket.drop(4400);
@@ -156,7 +156,7 @@ test('an invalid message closes the client instead of looping', async () => {
 
 test('a rejected ticket is retried a bounded number of times', async () => {
   const ctx = createClient();
-  await ctx.socketClient.connect();
+  await ctx.socketClient.start();
   for (let attempt = 0; attempt < 3; attempt += 1) {
     await settle();
     const socket = ctx.sockets[attempt];
@@ -166,23 +166,23 @@ test('a rejected ticket is retried a bounded number of times', async () => {
   }
   assert.equal(ctx.socketClient.getStatus(), 'stopped');
   assert.equal(ctx.sockets.length, 3);
-  assert.equal(ctx.reconnectCalls, 0);
+  assert.equal(ctx.readyCalls, 0);
 });
 
 test('without a ticket the client keeps retrying instead of throwing', async () => {
   const ctx = createClient({ ticketFails: true });
-  await ctx.socketClient.connect();
+  await ctx.socketClient.start();
   assert.equal(ctx.socketClient.getStatus(), 'reconnecting');
-  ctx.socketClient.disconnect();
+  ctx.socketClient.stop();
   assert.equal(ctx.socketClient.getStatus(), 'stopped');
 });
 
 test('disconnect stops retries', async () => {
   const ctx = createClient();
-  await ctx.socketClient.connect();
+  await ctx.socketClient.start();
   const socket = ctx.sockets[0]!;
   socket.accept();
-  ctx.socketClient.disconnect();
+  ctx.socketClient.stop();
   assert.equal(socket.closedWith, 1000);
   await settle();
   assert.equal(ctx.sockets.length, 1);

@@ -370,9 +370,9 @@ export class GameplayEngine implements GameplayPort {
 
     this.expireEffects(this.now());
 
-    const previousHeightM = this.tower.currentHeightM;
+    const previousSnapshot = JSON.stringify(this.getSnapshotInput());
     const update = this.updateTower();
-    if (Math.abs(update.currentHeightM - previousHeightM) > 1e-9) {
+    if (JSON.stringify(this.getSnapshotInput()) !== previousSnapshot) {
       this.clientRevisionValue += 1;
     }
     this.camera.update(
@@ -540,7 +540,7 @@ export class GameplayEngine implements GameplayPort {
     if (hasFallingBlock) {
       this.stateValue = 'falling';
       this.settleTimerMs = 0;
-    } else {
+    } else if (update.validBlockIds.has(this.activeBlockId)) {
       if (this.stateValue === 'falling') {
         this.stateValue = 'settling';
         this.settleTimerMs = 0;
@@ -550,6 +550,11 @@ export class GameplayEngine implements GameplayPort {
         this.finalizeLanding(update);
         return;
       }
+    } else {
+      // A stationary block without a valid foundation connection is not a
+      // successful landing. Keep waiting until it connects or times out.
+      this.stateValue = 'settling';
+      this.settleTimerMs = 0;
     }
 
     this.dropElapsedMs += deltaMs;

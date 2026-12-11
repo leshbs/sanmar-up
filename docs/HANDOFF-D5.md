@@ -286,11 +286,23 @@ client/src/main.ts                applyEffectToGame() untuk game yang sedang jal
 
 ## Follow-up berikutnya (prioritas)
 
+Pembaruan workspace: `HttpApiClient` sekarang menyediakan method quiz,
+challenge, tiket realtime, power-up, event, dan reward. `SocketClient` meminta
+tiket baru saat reconnect, membatasi cache deduplikasi, dan memanggil `onReady`
+untuk rekonsiliasi HTTP pada setiap koneksi. Pemanggil harus menghentikannya
+saat logout/pergantian akun, memuat ulang inbox pada `onReady`, dan memasangnya
+di UI; adapter ini belum menerapkan efek gameplay.
+
+Belum ada perubahan pada penyimpanan power-up/reward: klaim power-up masih tidak
+menambah inventory dan kedua store tetap memory-only di mode Prisma. Jangan
+memakai respons claim sebagai bukti stok bertambah. Tanggal katalog Januari 2026
+telah lewat dan harus ditentukan bersama tim sebelum playtest.
+
 1. ~~WebSocket + `POST /api/realtime/ticket`~~ — **selesai**, termasuk klien
-   `client/src/online/SocketClient.ts` (reconnect berjeda, dedupe `eventId`,
-   `onReconnect` untuk refetch). Sisa pekerjaan: adapter WS untuk publikasi
-   leaderboard/tower jika D4 mau memakainya, dan menyambungkan `SocketClient`
-   ke layar akun D3 (`main.ts` sudah menyediakan `socketTicketSource()`).
+   `client/src/online/SocketClient.ts` (tiket baru saat reconnect, dedupe
+   `eventId` berbatas, `onReconnect` untuk refetch HTTP). Sisa pekerjaan:
+   integrasi `SocketClient.ts` ke UI D3 (termasuk refetch saat reconnect), dan
+   adapter WS untuk publikasi leaderboard/tower jika D4 mau memakainya.
 2. ~~Power-up~~ — **selesai**. Sisa pekerjaan: efek gameplay-nya (D2) dan
    halaman toko/inventory (D3). Reward bertipe `powerup` sekarang **hanya
    dilaporkan** saat diklaim (`data.powerUp`), belum masuk ke inventory —
@@ -322,9 +334,8 @@ client/src/main.ts                applyEffectToGame() untuk game yang sedang jal
   `getPowerUpInventory`, `activatePowerUp`, `listEvents`, `getEvent`,
   `listRewards`, `claimReward`, `createSocketTicket`. Pakai itu (dan
   `createOnlineOperations` untuk mutation ber-idempotency) — jangan buat jalur
-  fetch sendiri, supaya mock dan implementasi nyata tidak berbeda. `MockApi`/
-  `MockCompetitive` belum mengisi method baru, jadi layar yang memakainya perlu
-  mock sendiri atau memakai `HttpApiClient`.
+  fetch sendiri, supaya mock dan implementasi nyata tidak berbeda. Mock harus
+  mengikuti interface `ApiClient` yang sama.
 - **D3**: gunakan tipe dari `@sanmar/shared`, jangan menyalin DTO. Untuk realtime
   pakai `SocketClient` (`client/src/online/SocketClient.ts`):
   `new SocketClient({ url: 'ws://<host>/api/realtime', tickets: api, onEvent })`,

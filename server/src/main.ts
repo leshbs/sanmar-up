@@ -3,6 +3,7 @@ import { config as loadEnv } from 'dotenv';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { WebSocketEventTransport } from './events/websocket.js';
+import { ForwardingEventTransport } from './events/transport.js';
 
 // Works whether the process starts in `server/` (npm workspace scripts) or the repo root.
 for (const candidate of ['.env', '../.env']) {
@@ -15,9 +16,10 @@ for (const candidate of ['.env', '../.env']) {
 const config = loadConfig();
 // Built first so `buildApp` can decorate the realtime transport from the start.
 const realtime = { transport: null as WebSocketEventTransport | null };
+const events = new ForwardingEventTransport();
 const app = await buildApp({
   config,
-  ...(realtime.transport === null ? {} : { events: realtime.transport }),
+  events,
 });
 
 try {
@@ -34,6 +36,7 @@ realtime.transport = new WebSocketEventTransport(app.server, {
   tickets: app.socketTickets,
   clock: app.clock,
 });
+events.target = realtime.transport;
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info({ signal }, 'shutting down');
