@@ -1,9 +1,12 @@
 import type { ChallengeStatus } from '@sanmar/shared';
+import { apiErrors } from '../errors.js';
 import type {
   ChallengeRecord,
   ChallengeResolution,
   ChallengeTokenRecord,
   CompetitiveStore,
+  CreateChallengeInput,
+  QuizAttemptLimits,
   QuizAttemptRecord,
   QuizQuestionRecord,
 } from './competitive.js';
@@ -56,7 +59,23 @@ export class MemoryCompetitiveStore implements CompetitiveStore {
     return open.length > 0 ? clone(open[0]!) : null;
   }
 
-  async createQuizAttempt(attempt: QuizAttemptRecord): Promise<QuizAttemptRecord> {
+  async createQuizAttempt(
+    attempt: QuizAttemptRecord,
+    limits?: QuizAttemptLimits,
+  ): Promise<QuizAttemptRecord> {
+    const open = await this.findOpenQuizAttempt(attempt.userId, attempt.startedAt);
+    if (open) {
+      throw apiErrors.conflict('An open quiz attempt already exists', {
+        attemptId: open.id,
+        expiresAt: open.expiresAt.toISOString(),
+      });
+    }
+    if (limits) {
+      const recent = await this.countQuizAttemptsSince(attempt.userId, limits.windowStart);
+      if (recent >= limits.maxPerHour) {
+        throw apiErrors.rateLimited('Quiz attempt limit reached, try again later');
+      }
+    }
     this.attempts.set(attempt.id, clone(attempt));
     return clone(attempt);
   }
@@ -67,6 +86,14 @@ export class MemoryCompetitiveStore implements CompetitiveStore {
   }
 
   async saveQuizAttempt(attempt: QuizAttemptRecord): Promise<QuizAttemptRecord> {
+    this.attempts.set(attempt.id, clone(attempt));
+    return clone(attempt);
+  }
+
+  /** Mirrors the adapter gate: only an `open` attempt can be answered once. */
+  async confirmQuizAttempt(attempt: QuizAttemptRecord): Promise<QuizAttemptRecord | null> {
+    const current = this.attempts.get(attempt.id);
+    if (!current || current.status !== 'open') return null;
     this.attempts.set(attempt.id, clone(attempt));
     return clone(attempt);
   }
@@ -109,9 +136,45 @@ export class MemoryCompetitiveStore implements CompetitiveStore {
 
   /* challenges */
 
-  async createChallenge(challenge: ChallengeRecord): Promise<ChallengeRecord> {
+  /**
+   * Mirrors the adapter contract: the token is spent and the quotas in
+   * `input.limits` are re-checked before the insert. There is no await between
+   * the checks and the writes, so the event loop cannot interleave another
+   * request here even though this is not a database transaction.
+   */
+  async createChallenge(input: CreateChallengeInput): Promise<ChallengeRecord | null> {
+    const { challenge, limits, tokenId } = input;
+    const token = this.tokens.get(tokenId);
+    if (!token || token.usedAt !== null || token.userId !== challenge.senderUserId) {
+      return null;
+    }
+    if (this.countSentSince(challenge.senderUserId, limits.sentSince) >= limits.senderLimitPer24h) {
+      throw new Error('challenge store: daily sender limit reached');
+    }
+    if (this.countPendingForTarget(challenge.targetUserId) >= limits.maxPendingPerTarget) {
+      throw new Error('challenge store: target inbox is full');
+    }
+    this.tokens.set(tokenId, { ...token, usedAt: challenge.createdAt });
     this.challenges.set(challenge.id, clone(challenge));
     return clone(challenge);
+  }
+
+  private countSentSince(userId: string, since: Date): number {
+    let count = 0;
+    for (const challenge of this.challenges.values()) {
+      if (challenge.senderUserId === userId && challenge.createdAt >= since) count += 1;
+    }
+    return count;
+  }
+
+  private countPendingForTarget(targetUserId: string): number {
+    let count = 0;
+    for (const challenge of this.challenges.values()) {
+      if (challenge.targetUserId === targetUserId && challenge.status === 'pending') {
+        count += 1;
+      }
+    }
+    return count;
   }
 
   async findChallenge(id: string): Promise<ChallengeRecord | null> {

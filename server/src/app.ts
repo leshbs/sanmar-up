@@ -7,7 +7,7 @@ import type { AppConfig } from './config.js';
 import { systemClock, type Clock } from './clock.js';
 import { ApiError, apiErrors, apiFailure } from './errors.js';
 import { newId } from './ids.js';
-import { createStore, type Store } from './store/index.js';
+import { createCompetitiveStore, createStore, type Store } from './store/index.js';
 import { verifyAccessToken } from './auth/service.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { playerRoutes } from './modules/players/routes.js';
@@ -16,10 +16,8 @@ import { scoreRoutes } from './modules/scores/routes.js';
 import { leaderboardRoutes } from './modules/leaderboard/routes.js';
 import { quizRoutes } from './modules/quiz/routes.js';
 import { QuizService } from './modules/quiz/service.js';
-import { QUIZ_BANK } from './modules/quiz/bank.js';
 import { challengeRoutes } from './modules/challenges/routes.js';
 import { ChallengeService } from './modules/challenges/service.js';
-import { MemoryCompetitiveStore } from './store/memory-competitive.js';
 import type { CompetitiveStore } from './store/competitive.js';
 import { MemoryEventTransport, type EventTransport } from './events/transport.js';
 import { send } from './http.js';
@@ -36,8 +34,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const { config } = options;
   const store = options.store ?? (await createStore(config));
   const clock = options.clock ?? systemClock;
-  const competitiveStore =
-    options.competitiveStore ?? new MemoryCompetitiveStore(QUIZ_BANK);
+  // Falls back to the same backend as the core store: memory by default,
+  // PostgreSQL when STORE=prisma (which also seeds the quiz bank).
+  const competitiveStore = options.competitiveStore ?? (await createCompetitiveStore(config));
   const events = options.events ?? new MemoryEventTransport();
 
   const app = Fastify({

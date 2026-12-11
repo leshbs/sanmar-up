@@ -83,17 +83,22 @@ export class QuizService {
     const pool = fresh.length > 0 ? fresh : questions;
     const question = pool[randomInt(pool.length)]!;
 
-    const attempt = await this.store.createQuizAttempt({
-      id: newId('qat'),
-      userId,
-      questionId: question.id,
-      status: 'open',
-      startedAt: now,
-      expiresAt: new Date(now.getTime() + COMPETITIVE_LIMITS.quiz.attemptTtlMs),
-      answeredAt: null,
-      chosenOptionIndex: null,
-      correct: null,
-    });
+    // The adapter re-checks the open-attempt rule and the hourly quota inside one
+    // transaction, so a burst of requests cannot create two attempts.
+    const attempt = await this.store.createQuizAttempt(
+      {
+        id: newId('qat'),
+        userId,
+        questionId: question.id,
+        status: 'open',
+        startedAt: now,
+        expiresAt: new Date(now.getTime() + COMPETITIVE_LIMITS.quiz.attemptTtlMs),
+        answeredAt: null,
+        chosenOptionIndex: null,
+        correct: null,
+      },
+      { windowStart: since, maxPerHour: COMPETITIVE_LIMITS.quiz.maxAttemptsPerHour },
+    );
 
     return toAttemptDto(attempt, question);
   }
@@ -122,13 +127,16 @@ export class QuizService {
     }
 
     const correct = question.correctOptionIndex === optionIndex;
-    const answered = await this.store.saveQuizAttempt({
+    // Atomic: only an attempt that is still open can be answered, so a double
+    // submit can never overwrite an answer or mint a second token.
+    const answered = await this.store.confirmQuizAttempt({
       ...attempt,
       status: 'answered',
       answeredAt: now,
       chosenOptionIndex: optionIndex,
       correct,
     });
+    if (!answered) throw apiErrors.conflict('Quiz attempt has already been answered');
 
     let token: { id: string; expiresAt: Date } | null = null;
     if (correct) {

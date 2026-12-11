@@ -16,11 +16,12 @@ kontrak, kontrak menang.
 | Transport event (publish/observe) | selesai, in-memory |
 | WebSocket server + ticket endpoint | **belum** |
 | Power-up, event, reward (`GET /api/powerups`, inventory, event, reward) | **belum** |
-| `PrismaCompetitiveStore` | **belum** (schema + migration sudah ada) |
+| `PrismaCompetitiveStore` (PostgreSQL, transaksi serializable) | selesai (tes integrasi opsional) |
 | Efek gameplay memakai challenge (D2) | **belum** — menunggu D2 + kalibrasi |
 
-Yang sudah berjalan hari ini: **quiz + challenge end-to-end di backend**,
-`STORE=memory`, tanpa WebSocket. Client D3 aman mengandalkan polling inbox.
+Yang sudah berjalan hari ini: **quiz + challenge end-to-end di backend** pada
+kedua backend storage — `STORE=memory` (default) dan `STORE=prisma`
+(PostgreSQL) — tanpa WebSocket. Client D3 aman mengandalkan polling inbox.
 
 ## Endpoint baru
 
@@ -53,8 +54,11 @@ POST /api/challenges/:id/ack       -> `applied` (efek mulai) / `declined`
    berisi `questionId/category/difficulty/prompt/options`; `correct` baru muncul
    setelah attempt dijawab. Ada tes yang menjaga daftar key ini.
 2. **Token challenge hanya dari jawaban benar dan hanya sekali pakai.**
-   `consumeChallengeToken` adalah gerbang atomik; request yang gagal validasi
-   (self-target, target tidak ada, cooldown) tidak membakar token.
+   Token dibakar di dalam `createChallenge` (bukan lewat panggilan terpisah),
+   jadi request yang gagal validasi (self-target, target tidak ada, cooldown,
+   kuota) tidak membakar token, dan dua request bersamaan tidak mungkin memakai
+   token yang sama. Jawaban quiz juga atomik: `confirmQuizAttempt` hanya
+   mengubah attempt yang masih `open`.
 3. **Efek di-roll deterministik dari `challengeId` (sha256)**, sehingga retry
    `POST /api/challenges` tidak bisa menggulir ulang efek yang lebih kuat,
    dan klien bisa memverifikasi payload yang sama.
@@ -63,11 +67,14 @@ POST /api/challenges/:id/ack       -> `applied` (efek mulai) / `declined`
 5. **Challenge tidak pernah menyentuh skor.** Tidak ada penulisan ke
    `score_records`, `users.verifiedPersonalBestM`, atau session. Ada tes
    end-to-end yang memastikan personal best tetap sama setelah challenge.
-6. **Batasan bersifat 'soft' di `MemoryStore`.** Cek jumlah (30 attempt/jam,
-   5 challenge/24 jam, cooldown, antrean 10) adalah cek-then-write; pada
-   single-process aman untuk tes/event, tapi adapter Prisma **wajib**
-   mengulang cek di dalam transaksi serializable. Sudah ditandai di komentar
-   `server/src/store/competitive.ts`.
+6. **Batasan (30 attempt/jam, 5 challenge/24 jam, cooldown, antrean 10)
+   dicek dua kali.** `QuizService`/`ChallengeService` tetap punya pre-check
+   supaya pesan error ramah, lalu adapter **mengulang cek yang sama** dengan
+   angka dari `COMPETITIVE_LIMITS`. Di `MemoryCompetitiveStore` cek dan tulis
+   tidak dipisah `await`, jadi aman di satu proses. Di
+   `PrismaCompetitiveStore` semuanya berjalan di satu transaksi
+   `Serializable`; kalau PostgreSQL membatalkan transaksi (`40001`/`40P01` → Prisma
+   `P2034`), adapter mengembalikan error HTTP yang sama (`409`/`429`), bukan 500.
 7. **Ownership tetap di D4.** Challenge membaca user lewat `Store` milik D4
    (`findUserById`), bukan query tabel `users` langsung, sesuai kontrak §2.
 8. **Idempotency `ack` di-scope per `challengeId`**, mengikuti aturan D4 (URL
@@ -115,15 +122,23 @@ server/src/modules/quiz/service.ts     attempt lifecycle, token, anti-kecurangan
 server/src/modules/quiz/routes.ts      tiga route quiz
 server/src/modules/challenges/service.ts aturan create/ack, roll efek, event
 server/src/modules/challenges/routes.ts  empat route challenge
-server/src/store/competitive.ts        port CompetitiveStore + tipe record
+server/src/store/competitive.ts        port CompetitiveStore + tipe record + limits
 server/src/store/memory-competitive.ts adapter default
+server/src/store/prisma-competitive.ts adapter PostgreSQL (transaksi serializable)
+server/src/store/index.ts              createStore + createCompetitiveStore
 server/src/events/transport.ts         port EventTransport + MemoryEventTransport
 server/prisma/schema.prisma            model quiz_questions/quiz_attempts/
                                        challenge_tokens/challenges (aditif)
 server/prisma/migrations/20260102000000_competitive/
+server/prisma/seed.ts                  demo user + seeder bank soal (idempoten)
 server/test/quiz.test.ts               10 tes quiz
 server/test/challenges.test.ts         12 tes challenge
 server/test/competitive-contract.test.ts 2 tes bentuk payload + determinisme
+server/test/competitive-store.test.ts  6 tes kontrak store (token sekali pakai,
+                                       kuota, answer ganda, status code)
+server/test/integration/competitive.test.ts
+                                       tes PostgreSQL opsional (skip tanpa
+                                       DATABASE_URL)
 server/test/competitive-helpers.ts     helper mint token/create/ack/inbox
 ```
 
@@ -133,21 +148,31 @@ server/test/competitive-helpers.ts     helper mint token/create/ack/inbox
 npm install
 npm run typecheck   # shared + server + client
 npm run build
-npm test            # 50 tes backend (D4 26 + D5 24), tanpa DB
+npm test            # 56 tes backend (D4 26 + D5 30), tanpa DB
 ```
 
-Migrasi baru bersifat aditif dan tidak mengubah tabel D4:
+Migrasi baru bersifat aditif dan tidak mengubah tabel D4. Mode PostgreSQL:
 
 ```bash
 npm run prisma:generate
-npm run prisma:deploy   # menerapkan 20260102000000_competitive
+npm run prisma:deploy                       # menerapkan 20260102000000_competitive
+STORE=prisma npm run prisma:seed            # demo user + 32 soal (idempoten)
+DATABASE_URL=... npm run test:integration   # tes adapter PostgreSQL
 ```
+
+`npm run dev` dengan `STORE=prisma` juga menyemai bank soal saat boot
+(`createCompetitiveStore` → `seedQuizQuestions(QUIZ_BANK)`, `createMany` +
+`skipDuplicates`), jadi `prisma:seed` hanya perlu untuk database yang disiapkan
+lebih dulu. Tes integrasi otomatis *skip* kalau `DATABASE_URL` tidak di-set.
 
 ## Bukti verifikasi saat serah terima
 
 - `npm run typecheck` — lulus (shared, server, client).
 - `npm run build` — lulus.
-- `npm test` — **50/50 lulus** (26 tes D4 tetap hijau, 24 tes D5).
+- `npm test` — **56/56 lulus** (26 tes D4 tetap hijau, 30 tes D5).
+- `npm run test:integration` — *skip* di mesin tanpa PostgreSQL; tes ini butuh
+  `DATABASE_URL` dan **belum pernah dijalankan** di mesin pengembangan D5
+  (lihat catatan di bawah).
 - `prisma validate` + `prisma migrate diff` bersih terhadap schema lama
   (diff hanya berisi tabel/enum/index/FK baru).
 
@@ -164,13 +189,15 @@ npm run prisma:deploy   # menerapkan 20260102000000_competitive
 3. **Event & reward**: `GET /api/events`, `GET /api/events/:id`,
    `GET /api/rewards`, `POST /api/rewards/:id/claim`. Event gameplay wajib
    ruleset sendiri supaya skor tetap sebanding.
-4. **`PrismaCompetitiveStore`**: implementasi port yang sudah ada; gunakan
-   transaksi serializable untuk `consumeChallengeToken`, `resolvePendingChallenge`
-   dan semua cek kuota, lalu aktifkan lewat `buildApp({ competitiveStore })`.
+4. ~~`PrismaCompetitiveStore`~~ — **selesai**, termasuk wiring
+   `createCompetitiveStore` di `server/src/store/index.ts`. Sisa pekerjaan:
+   jalankan `npm run test:integration` terhadap PostgreSQL sungguhan, lalu cek
+   apakah retry `P2034` (atau `$transaction(..., { maxWait, timeout })`) perlu
+   ditambah kalau beban bersamaan tinggi.
 5. **Kalibrasi angka** bersama D2/D4 (lihat tabel di atas) dan kebijakan
    tumpukan efek saat refresh/crash.
-6. **Seeder bank soal** dari `QUIZ_BANK` ke tabel `quiz_questions` saat
-   `STORE=prisma` (sekarang hanya in-memory).
+6. ~~Seeder bank soal~~ — **selesai**: `seedQuizQuestions` dipanggil saat
+   `STORE=prisma` dan di `server/prisma/seed.ts`; keduanya idempoten.
 
 ## Catatan untuk developer lain
 
@@ -181,4 +208,11 @@ npm run prisma:deploy   # menerapkan 20260102000000_competitive
   `startsAt`, `expiresAt`) adalah input resmi untuk efek gameplay. Jangan
   mengarang efek di klien; minta perubahan katalog lewat issue kontrak.
 - **D4**: tidak ada perubahan pada modul/port milik D4. Wiring baru hanya
-  `buildApp({ competitiveStore, events })` di `server/src/app.ts`.
+  `buildApp({ competitiveStore, events })` di `server/src/app.ts`;
+  `buildApp` sekarang memakai `createCompetitiveStore(config)`, jadi mode
+  `STORE=prisma` memakai PostgreSQL untuk quiz/challenge tanpa konfigurasi
+  tambahan.
+- **Semua**: adapter PostgreSQL **belum diverifikasi terhadap database nyata**
+  di mesin pengembangan D5 (tidak ada PostgreSQL/Docker). Yang terverifikasi:
+  typecheck, build, 56 tes in-memory, `prisma validate`. Jalankan
+  `DATABASE_URL=... npm run test:integration` sebelum deploy.
