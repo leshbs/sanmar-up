@@ -13,7 +13,7 @@ pembagian tugas di [`JOBDESK-DAN-TODO.md`](JOBDESK-DAN-TODO.md), dan requirement
 | D2 Mikael | Gameplay rules | lihat branch/PR masing-masing |
 | D3 Lesharo | UI | lihat branch/PR masing-masing |
 | **D4 Matthew** | **Backend core, auth, session, score, leaderboard, tower snapshot** | **selesai — lihat [`docs/HANDOFF-D4.md`](docs/HANDOFF-D4.md)** |
-| D5 | Competitive systems (quiz, challenge, power-up, event, reward, realtime) | **sebagian — quiz + challenge selesai, lihat [`docs/HANDOFF-D5.md`](docs/HANDOFF-D5.md)**; power-up/event/reward/WebSocket belum |
+| D5 | Competitive systems (quiz, challenge, power-up, event, reward, realtime) | **sebagian — quiz + challenge selesai (memory + PostgreSQL), lihat [`docs/HANDOFF-D5.md`](docs/HANDOFF-D5.md)**; power-up/event/reward/WebSocket belum |
 
 Jangan mengklaim pekerjaan developer lain sudah selesai hanya dari dokumen ini.
 Selalu cek kode dan `git log`.
@@ -24,7 +24,7 @@ Selalu cek kode dan `git log`.
 npm install
 npm run typecheck     # shared + server + client
 npm run build
-npm test              # 50 tes backend (D4 + D5), in-memory, tanpa DB
+npm test              # 56 tes backend (D4 + D5), in-memory, tanpa DB
 ```
 
 Smoke test end-to-end (butuh server jalan di terminal lain):
@@ -49,7 +49,10 @@ npm run smoke
   Power-up/event/reward dan WebSocket **belum ada**; jangan menganggapnya
   berjalan.
 - Database: default `STORE=memory` (tanpa setup). Produksi `STORE=prisma` +
-  PostgreSQL; schema, migration, dan seed ada di `server/prisma/`.
+  PostgreSQL; schema, migration, dan seed ada di `server/prisma/`. Quiz/challenge
+  ikut pindah ke PostgreSQL lewat `createCompetitiveStore`
+  (`server/src/store/prisma-competitive.ts`) dan bank soal disemai otomatis saat
+  boot.
 - Jangan commit `node_modules/`, `dist/`, `.env`, atau file build lain; sudah
   di-ignore oleh `.gitignore`.
 

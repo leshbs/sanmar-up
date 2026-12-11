@@ -79,7 +79,7 @@ submit skor → leaderboard → profil.
 npm test
 ```
 
-50 tes, memakai Fastify `inject`, `MemoryStore`, `MemoryCompetitiveStore`, dan
+56 tes, memakai Fastify `inject`, `MemoryStore`, `MemoryCompetitiveStore`, dan
 `FakeClock` (tanpa network dan tanpa database):
 
 - auth: register/login/profil, rotasi refresh, deteksi reuse token, logout.
@@ -94,8 +94,12 @@ npm test
 - challenge (D5): token sekali pakai & terikat owner, cooldown target, limit
   harian, expiry inbox, idempotensi create/ack, pagination inbox, event hanya ke
   pihak berhak, personal best tidak tersentuh, ack paralel hanya menang sekali.
+- store kompetitif (D5): token challenge hanya terpakai sekali di level store,
+  kuota harian ditegakkan adapter, attempt quiz tidak bisa dijawab dua kali,
+  dan pelanggaran aturan dijawab `409`/`429` (bukan `500`).
 
-Tes integrasi PostgreSQL (opsional, butuh DB):
+Tes integrasi PostgreSQL (opsional, butuh DB; otomatis *skip* kalau
+`DATABASE_URL` tidak di-set):
 
 ```bash
 # Windows PowerShell
@@ -113,7 +117,7 @@ cp server/.env.example server/.env      # dipakai Prisma CLI
 
 npm run prisma:generate
 npm run prisma:deploy                   # menerapkan prisma/migrations
-npm run prisma:seed                     # akun demo: matthew / lesharo
+npm run prisma:seed                     # akun demo + 32 soal quiz (idempoten)
 npm run dev                             # .env: STORE=prisma
 ```
 
@@ -121,9 +125,11 @@ npm run dev                             # .env: STORE=prisma
 `server/prisma/migrations/20260101000000_init/migration.sql`. Untuk membuat
 migration baru saat schema berubah, gunakan `npm run prisma:migrate`.
 
-Adapter produksi ada di `server/src/store/prisma.ts` dan memakai transaksi
-serializable untuk invariant session/snapshot. Store dipilih lewat `STORE`:
-`memory` (default) atau `prisma`.
+Adapter produksi ada di `server/src/store/prisma.ts` dan
+`server/src/store/prisma-competitive.ts`; keduanya memakai transaksi
+serializable untuk invariant session/snapshot/quiz/challenge. Store dipilih lewat
+`STORE`: `memory` (default) atau `prisma`. Mode `prisma` juga menyemai bank soal
+(`QUIZ_BANK`) ke tabel `quiz_questions` saat boot; seeding bersifat idempoten.
 
 ## Endpoint yang diimplementasikan (D4)
 

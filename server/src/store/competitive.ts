@@ -73,17 +73,50 @@ export type ChallengeResolution = {
  * - `consumeChallengeToken` and `resolvePendingChallenge` are the atomic gates
  *   that make single-use tokens and single-resolution challenges safe.
  * - Counts used for soft limits (attempts/hour, challenges/day, cooldown) are
- *   advisory; a Prisma adapter must re-check them inside a serializable
- *   transaction before production rollout.
+ *   advisory in the memory adapter; `PrismaCompetitiveStore` re-checks them
+ *   inside a serializable transaction so production cannot be raced.
  */
+/**
+ * Quota values are passed to the adapter instead of imported there, so this port
+ * owns no game-balancing constant and any adapter can enforce them atomically.
+ */
+export type ChallengeLimits = {
+  /** Counts challenges created at or after this instant for the daily limit. */
+  sentSince: Date;
+  senderLimitPer24h: number;
+  targetCooldownMs: number;
+  maxPendingPerTarget: number;
+};
+
+export type CreateChallengeInput = {
+  tokenId: string;
+  challenge: ChallengeRecord;
+  limits: ChallengeLimits;
+};
+
+export type QuizAttemptLimits = {
+  /** Attempts started at or after this instant count towards the hourly quota. */
+  windowStart: Date;
+  maxPerHour: number;
+};
+
 export interface CompetitiveStore {
   /* quiz */
   listActiveQuizQuestions(): Promise<QuizQuestionRecord[]>;
   findQuizQuestion(id: string): Promise<QuizQuestionRecord | null>;
   findOpenQuizAttempt(userId: string, now: Date): Promise<QuizAttemptRecord | null>;
-  createQuizAttempt(attempt: QuizAttemptRecord): Promise<QuizAttemptRecord>;
+  /** Re-checks the open-attempt rule and, when given, the hourly quota atomically. */
+  createQuizAttempt(
+    attempt: QuizAttemptRecord,
+    limits?: QuizAttemptLimits,
+  ): Promise<QuizAttemptRecord>;
   findQuizAttempt(id: string): Promise<QuizAttemptRecord | null>;
   saveQuizAttempt(attempt: QuizAttemptRecord): Promise<QuizAttemptRecord>;
+  /**
+   * Atomically moves an attempt from `open` to answered; resolves to null when it
+   * was already answered or already expired, so answers cannot be overwritten.
+   */
+  confirmQuizAttempt(attempt: QuizAttemptRecord): Promise<QuizAttemptRecord | null>;
   countQuizAttemptsSince(userId: string, since: Date): Promise<number>;
   recentQuizQuestionIds(userId: string, limit: number): Promise<string[]>;
 
@@ -92,9 +125,15 @@ export interface CompetitiveStore {
   findChallengeToken(id: string): Promise<ChallengeTokenRecord | null>;
   /** Marks the token used; resolves to null when it was already used or missing. */
   consumeChallengeToken(id: string, at: Date): Promise<ChallengeTokenRecord | null>;
+  /**
+   * Records a challenge and re-checks the quotas in `input.limits` atomically,
+   * including spending `input.tokenId`. Resolves to null when the token was
+   * already spent, so one quiz answer can only ever create one challenge.
+   */
+  createChallenge(input: CreateChallengeInput): Promise<ChallengeRecord | null>;
 
   /* challenges */
-  createChallenge(challenge: ChallengeRecord): Promise<ChallengeRecord>;
+
   findChallenge(id: string): Promise<ChallengeRecord | null>;
   saveChallenge(challenge: ChallengeRecord): Promise<ChallengeRecord>;
   /** Atomically resolves a pending challenge; null when it is no longer pending. */
