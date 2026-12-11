@@ -13,7 +13,7 @@ pembagian tugas di [`JOBDESK-DAN-TODO.md`](JOBDESK-DAN-TODO.md), dan requirement
 | D2 Mikael | Gameplay rules | lihat branch/PR masing-masing |
 | D3 Lesharo | UI | lihat branch/PR masing-masing |
 | **D4 Matthew** | **Backend core, auth, session, score, leaderboard, tower snapshot** | **selesai — lihat [`docs/HANDOFF-D4.md`](docs/HANDOFF-D4.md)** |
-| D5 Alvin | Competitive systems (quiz, challenge, power-up, event, reward, realtime) | **sebagian — quiz + challenge selesai, lihat [`docs/HANDOFF-D5.md`](docs/HANDOFF-D5.md)**; power-up/event/reward/WebSocket belum |
+| D5 | Competitive systems (quiz, challenge, power-up, event, reward, realtime) | **sebagian — quiz + challenge selesai, lihat [`docs/HANDOFF-D5.md`](docs/HANDOFF-D5.md)**; power-up/event/reward/WebSocket belum |
 
 Jangan mengklaim pekerjaan developer lain sudah selesai hanya dari dokumen ini.
 Selalu cek kode dan `git log`.

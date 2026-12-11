@@ -1,4 +1,4 @@
-# Handoff — Developer 5 (Alvin): Competitive Systems & Realtime
+# Handoff — Developer 5: Competitive Systems & Realtime
 
 Dokumen ini merangkum status pekerjaan D5 supaya developer berikutnya tidak
 menebak-nebak. Sumber kebenaran tetap
