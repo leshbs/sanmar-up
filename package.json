@@ -1,0 +1,30 @@
+{
+  "name": "sanmar-up",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SANMAR UP! — competitive physics stacking game (monorepo)",
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "npm run build -w @sanmar/shared && npm run build -w @sanmar/server && npm run build -w @sanmar/client",
+    "pretypecheck": "npm run build -w @sanmar/shared",
+    "typecheck": "npm run typecheck -w @sanmar/shared && npm run typecheck -w @sanmar/server && npm run typecheck -w @sanmar/client",
+    "lint": "npm run typecheck",
+    "test": "npm run test -w @sanmar/server",
+    "test:integration": "npm run test:integration -w @sanmar/server",
+    "dev": "npm run dev -w @sanmar/server",
+    "start": "npm run start -w @sanmar/server",
+    "prisma:generate": "npm run prisma:generate -w @sanmar/server",
+    "prisma:migrate": "npm run prisma:migrate -w @sanmar/server",
+    "prisma:deploy": "npm run prisma:deploy -w @sanmar/server",
+    "prisma:seed": "npm run prisma:seed -w @sanmar/server",
+    "smoke": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/smoke.ps1"
+  }
+}

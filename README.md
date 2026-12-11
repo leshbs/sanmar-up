@@ -1,0 +1,216 @@
+# SANMAR UP! — Backend Core & Leaderboard (Developer 4)
+
+Implementasi **Developer 4** dari [KONTRAK-KERJA-DAN-INTEGRASI.md](KONTRAK-KERJA-DAN-INTEGRASI.md):
+akun, session online, action log, skor, leaderboard (global + rolling 24 jam),
+snapshot tower, database, dan kontrak `ApiClient`.
+
+Game: **SANMAR UP! / TOWER UP!** — stacking puzzle berbasis fisika, kompetisi
+tinggi tower, quiz-slingshot, dan power-up. Backend ini hanya memiliki domain
+**core + leaderboard**; endpoint quiz/challenge/power-up/event/reward/realtime
+milik D5 belum diimplementasikan.
+
+> **Agent/developer berikutnya:** baca [`AGENTS.md`](AGENTS.md) dan
+> [`docs/HANDOFF-D4.md`](docs/HANDOFF-D4.md) dulu. Dokumen itu merangkum status,
+> keputusan, batasan, dan file map agar tidak mengulang pekerjaan yang sama.
+
+## Status singkat
+
+| Area | Status |
+| --- | --- |
+| Skeleton monorepo (`shared`, `server`, `client`), TypeScript strict | ✅ |
+| Auth: register, login, refresh rotation, logout, profil, bcrypt, JWT | ✅ |
+| Session: seed + ruleset dipin, satu sesi aktif per pemain | ✅ |
+| Action log: batch, urutan kontigu, dedup seq, batas batch | ✅ |
+| Skor: pending/verified/rejected, personal best terverifikasi | ✅ |
+| Leaderboard: global + rolling 24 jam, tie-break, fallback, pagination, rank sendiri | ✅ |
+| Tower snapshot: active chunk, revisi klien/server, validasi payload | ✅ |
+| Idempotency-Key + replay response | ✅ (lihat batasan) |
+| PostgreSQL + Prisma schema, migration, seed, adapter | ✅ siap; tes DB opsional |
+| Redis | ⏳ belum dipakai runtime (schema siap) |
+| Tes otomatis | ✅ 26 tes lulus (in-memory + fake clock) |
+| DB/migration test | ⏳ butuh `DATABASE_URL` (test disiapkan) |
+| OpenAPI + dokumentasi + fixtures | ✅ |
+
+## Quick start — tanpa database
+
+```bash
+npm install
+npm run dev
+```
+
+Server berjalan di `http://localhost:3000` dengan `STORE=memory` (data hilang saat
+restart). Cek:
+
+```bash
+curl http://localhost:3000/api/health
+```
+
+Register + login:
+
+```bash
+curl -X POST http://localhost:3000/api/auth/register \
+  -H "Content-Type: application/json" \
+  -d "{\"username\":\"matthew\",\"email\":\"matthew@example.com\",\"password\":\"password123\"}"
+
+curl -i -X POST http://localhost:3000/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d "{\"email\":\"matthew@example.com\",\"password\":\"password123\"}"
+```
+
+Login mengembalikan `accessToken` dan cookie refresh `sanmar_rt` (HttpOnly).
+
+### Smoke test otomatis
+
+Dengan server berjalan di terminal lain:
+
+```powershell
+npm run smoke
+```
+
+Script `scripts/smoke.ps1` melakukan register → login → session → 5 action →
+submit skor → leaderboard → profil.
+
+## Tes
+
+```bash
+npm test
+```
+
+26 tes, memakai Fastify `inject`, `MemoryStore`, dan `FakeClock` (tanpa network
+dan tanpa database):
+
+- auth: register/login/profil, rotasi refresh, deteksi reuse token, logout.
+- session: satu sesi aktif, urutan action, konflik payload, gap, finish idempoten.
+- skor + leaderboard: verifikasi dasar, tie-break, rolling 24 jam + fallback,
+  pagination, rank sendiri, skor ditolak tidak masuk leaderboard.
+- tower: active chunk, revisi stale, validasi chunk/rotasi, akses non-owner.
+- idempotency: replay, body berbeda → 409, tidak ada duplikasi skor.
+- kontrak: envelope, request id, 404, validasi, cookie HttpOnly.
+
+Tes integrasi PostgreSQL (opsional, butuh DB):
+
+```bash
+# Windows PowerShell
+$env:DATABASE_URL="postgresql://sanmar:sanmar@localhost:5432/sanmar?schema=public"
+npm run test:integration
+```
+
+## Mode PostgreSQL (produksi)
+
+```bash
+docker compose up -d postgres redis
+
+cp .env.example .env
+cp server/.env.example server/.env      # dipakai Prisma CLI
+
+npm run prisma:generate
+npm run prisma:deploy                   # menerapkan prisma/migrations
+npm run prisma:seed                     # akun demo: matthew / lesharo
+npm run dev                             # .env: STORE=prisma
+```
+
+`prisma:deploy` memakai migration yang sudah digenerate ke
+`server/prisma/migrations/20260101000000_init/migration.sql`. Untuk membuat
+migration baru saat schema berubah, gunakan `npm run prisma:migrate`.
+
+Adapter produksi ada di `server/src/store/prisma.ts` dan memakai transaksi
+serializable untuk invariant session/snapshot. Store dipilih lewat `STORE`:
+`memory` (default) atau `prisma`.
+
+## Endpoint yang diimplementasikan (D4)
+
+Semua response memakai envelope `{ data, meta }` / `{ error, meta }`,
+`meta.apiVersion = 1`, dan header `x-request-id`.
+
+| Method | Path | Keterangan |
+| --- | --- | --- |
+| GET | `/api/health` | Liveness |
+| POST | `/api/auth/register` | Buat akun |
+| POST | `/api/auth/login` | Access token + refresh cookie |
+| POST | `/api/auth/refresh` | Rotasi refresh token |
+| POST | `/api/auth/logout` | Cabut refresh token |
+| GET | `/api/player/profile` | Profil + personal best terverifikasi |
+| GET | `/api/player/:id/tower` | Snapshot active chunk pemain lain |
+| POST | `/api/game/sessions` | Sesi baru, seed + ruleset dipin |
+| GET | `/api/game/sessions/active` | Cari sesi aktif |
+| POST | `/api/game/sessions/:id/finish` | Selesaikan sesi |
+| POST | `/api/game/sessions/:id/actions` | Batch action berurutan |
+| PUT | `/api/game/sessions/:id/tower` | Simpan snapshot tower |
+| POST | `/api/scores` | Submit kandidat skor |
+| GET | `/api/scores` | Riwayat skor sendiri |
+| GET | `/api/scores/:id` | Detail skor sendiri |
+| GET | `/api/leaderboard/global` | Global / rolling 24 jam |
+| GET | `/api/leaderboard/me` | Rank sendiri |
+
+Spesifikasi lengkap: [`docs/api/openapi.yaml`](docs/api/openapi.yaml).
+Kontrak `ApiClient` untuk D3/D5: [`client/src/services/ApiClient.ts`](client/src/services/ApiClient.ts)
+dan tipe/schema bersama di `shared/src/`.
+
+## Struktur
+
+```text
+shared/src/          types, Zod schemas, ruleset & chunk helpers, limits
+server/src/
+  modules/           auth, players, sessions, scores, leaderboard
+  store/             Store port + MemoryStore + PrismaStore
+  auth/               password, JWT, refresh rotation, cookie
+  http.ts            envelope, parse, idempotency, cursor
+server/prisma/       schema, migrations, seed
+client/src/services/ HttpApiClient (kontrak untuk D3)
+docs/api/            OpenAPI
+docs/adr/            keputusan arsitektur
+scripts/             smoke test PowerShell
+```
+
+## Kontrak yang dipatuhi
+
+- **Envelope & error** — `ApiSuccess`/`ApiFailure`, kode error kontrak, request id.
+- **Auth** — bcrypt, access JWT pendek, refresh opaque HttpOnly + rotasi, reuse
+  token mencabut seluruh family.
+- **Session** — server membuat seed & timestamp, ruleset + config dipin, satu
+  sesi aktif per pemain (409), `GET active` untuk pemulihan.
+- **Action log** — batch ≤ 50, kontigu dari `acceptedThroughSeq + 1`, dedup
+  `(sessionId, seq)`, payload berbeda → 409.
+- **Skor** — `achievedAt` dari server, status pending/verified/rejected, hanya
+  verified masuk leaderboard, personal best tidak turun.
+- **Leaderboard** — best verified per pemain, urut tinggi ↓, `achievedAt` ↑,
+  `userId` ↑; window 24 jam rolling dengan fallback; cursor opaque.
+- **Snapshot** — hanya active chunk, validasi index/bounds/block/rotasi, revisi
+  klien harus naik, revisi server naik per user.
+- **Idempotency** — header `Idempotency-Key` per user + route + key; body sama
+  me-replay response, body berbeda → 409.
+- **Batas payload** — body 1 MiB, 50 action/batch, 200 block/snapshot, page ≤ 50.
+
+## Keputusan & batasan (jujur, sesuai kontrak)
+
+1. **Verifikasi skor masih dasar.** Server menolak tinggi mustahil, seq di depan
+   log, dan pertumbuhan tidak wajar; belum ada replay simulasi penuh. Detail:
+   `docs/adr/0002-basic-score-verification.md`.
+2. **Idempotency in-memory belum atomik lintas request paralel.** Prisma memakai
+   unique constraint; memory store cocok untuk demo/tes. Catat ini sebagai
+   batasan sebelum produksi.
+3. **Redis belum diaktifkan.** `docker-compose.yml` dan config sudah ada, tetapi
+   rate limit masih in-memory dan leaderboard dihitung dari database.
+4. **`STORE=memory` tidak persisten.** Untuk event nyata, jalankan PostgreSQL.
+5. **Satu sesi aktif per pemain** adalah usulan awal kontrak; sesi harus
+   di-finish/expire sebelum membuat sesi baru.
+6. **Snapshot bukan bukti skor.** Snapshot hanya untuk tampilan active chunk.
+7. **Endpoint D5 tidak ada di sini**: quiz, challenge, power-up, event, reward,
+   realtime ticket, WebSocket. Jangan menganggapnya sudah berjalan.
+8. **Tes DB/migrasi belum dijalankan di lingkungan ini** karena tidak ada
+   PostgreSQL/Docker; jalankan `npm run test:integration` setelah DB tersedia.
+9. **`rulesetId=standard` v1.0.0** adalah satu-satunya ruleset terdaftar. Ruleset
+   event terpisah akan ditambahkan lewat PR kontrak bersama D5.
+
+## Untuk D3 dan D5
+
+- Import tipe dan schema dari `@sanmar/shared`; jangan menyalin DTO.
+- Gunakan `HttpApiClient` (atau mock dengan interface `ApiClient` yang sama).
+- Simpan access token di memori; refresh token sudah HttpOnly, jangan taruh di
+  `localStorage`.
+- Kirim `Idempotency-Key` acak untuk create session, actions, score, tower,
+  finish. Retry memakai key + body yang sama.
+- Perlakukan `pending` sebagai belum terverifikasi; hanya `verified` masuk
+  leaderboard.
+- `currentHeightM` di leaderboard berasal dari snapshot dan boleh berbeda dari
+  `scoreHeightM`.

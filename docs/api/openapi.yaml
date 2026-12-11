@@ -1,0 +1,766 @@
+openapi: 3.0.3
+info:
+  title: SANMAR UP! API
+  version: 1.0.0
+  description: |
+    Developer 4 backend contract: accounts, sessions, scores, leaderboard and
+    tower snapshots. Competitive endpoints (quiz, challenges, power-ups, events,
+    rewards, realtime) are owned by D5 and are intentionally not part of this
+    document yet.
+
+    All responses use the envelope `{ data, meta }` or `{ error, meta }` with
+    `meta.apiVersion = 1`. Authentication is `Authorization: Bearer <accessToken>`;
+    the refresh token lives in the HttpOnly `sanmar_rt` cookie.
+servers:
+  - url: http://localhost:3000
+tags:
+  - name: health
+  - name: auth
+  - name: player
+  - name: sessions
+  - name: scores
+  - name: leaderboard
+paths:
+  /api/health:
+    get:
+      tags: [health]
+      summary: Liveness probe
+      security: []
+      responses:
+        '200':
+          description: Service is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [status, store, time]
+                    properties:
+                      status: { type: string, enum: [ok] }
+                      store: { type: string, enum: [memory, prisma] }
+                      time: { type: string, format: date-time }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+
+  /api/auth/register:
+    post:
+      tags: [auth]
+      summary: Create an account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Account created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      userId: { type: string }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/auth/login:
+    post:
+      tags: [auth]
+      summary: Log in and receive an access token plus refresh cookie
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Authenticated. Sets `sanmar_rt` (HttpOnly, SameSite=Lax).
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AuthTokens' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/auth/refresh:
+    post:
+      tags: [auth]
+      summary: Rotate the refresh token and issue a new access token
+      security: []
+      parameters:
+        - in: cookie
+          name: sanmar_rt
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: New access token and rotated refresh cookie.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AuthTokens' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/auth/logout:
+    post:
+      tags: [auth]
+      summary: Revoke the current refresh token
+      security: []
+      responses:
+        '200':
+          description: Logged out.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      loggedOut: { type: boolean }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+
+  /api/player/profile:
+    get:
+      tags: [player]
+      summary: Get the caller's profile
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Profile.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/PlayerProfile' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /api/player/{id}/tower:
+    get:
+      tags: [player]
+      summary: Get another player's active-chunk snapshot
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Snapshot or null.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      snapshot:
+                        nullable: true
+                        allOf: [{ $ref: '#/components/schemas/TowerSnapshot' }]
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /api/game/sessions:
+    post:
+      tags: [sessions]
+      summary: Start an online session with a pinned seed and ruleset
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [rulesetId]
+              properties:
+                rulesetId: { type: string, example: standard }
+      responses:
+        '201':
+          description: Session created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Session' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/game/sessions/active:
+    get:
+      tags: [sessions]
+      summary: Find the caller's active session
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Active session or null.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      session:
+                        nullable: true
+                        type: object
+                        properties:
+                          sessionId: { type: string }
+                          rulesetId: { type: string }
+                          rulesetVersion: { type: string }
+                          startedAt: { type: string, format: date-time }
+                          acceptedThroughSeq: { type: integer, minimum: 0 }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /api/game/sessions/{id}/finish:
+    post:
+      tags: [sessions]
+      summary: Finish a session (idempotent)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [lastActionSeq]
+              properties:
+                lastActionSeq: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: Finished.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      sessionId: { type: string }
+                      status: { type: string, enum: [finished] }
+                      finishedAt: { type: string, format: date-time }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/game/sessions/{id}/actions:
+    post:
+      tags: [sessions]
+      summary: Append an ordered action batch
+      description: |
+        Actions must be contiguous from `acceptedThroughSeq + 1`. Re-sending an
+        already accepted `seq` with the same payload is idempotent; a different
+        payload for that `seq` is a 409. Batch size is capped at 50.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [actions]
+              properties:
+                actions:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: { $ref: '#/components/schemas/ActionInput' }
+      responses:
+        '200':
+          description: Accepted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      acceptedThroughSeq: { type: integer, minimum: 0 }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/game/sessions/{id}/tower:
+    put:
+      tags: [sessions]
+      summary: Store the caller's active-chunk snapshot
+      description: |
+        The body is `TowerSnapshotInput`. The server owns `userId`, `sessionId`,
+        `revision` and `updatedAt`. `clientRevision` must be strictly greater
+        than the stored value or the request is a 409.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TowerSnapshotInput' }
+      responses:
+        '200':
+          description: Stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      revision: { type: integer, minimum: 1 }
+                      updatedAt: { type: string, format: date-time }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/scores:
+    post:
+      tags: [scores]
+      summary: Submit a candidate score for a session
+      description: |
+        The server sets `achievedAt`. Basic verification runs synchronously and
+        returns `pending`, `verified` or `rejected`; only `verified` scores enter
+        the leaderboard. Full replay verification is future work.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScoreSubmitRequest' }
+      responses:
+        '201':
+          description: Score candidate stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Score' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    get:
+      tags: [scores]
+      summary: List the caller's score history
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: sessionId
+          schema: { type: string }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of scores.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/ScorePage'
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /api/scores/{id}:
+    get:
+      tags: [scores]
+      summary: Get one of the caller's scores
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Score.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Score' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/leaderboard/global:
+    get:
+      tags: [leaderboard]
+      summary: Global or rolling-24h leaderboard
+      description: |
+        One row per player. Ordering: height descending, achievedAt ascending,
+        userId ascending. Only verified scores are included. `currentHeightM`
+        and `activeChunkIndex` come from the latest snapshot and may differ from
+        `scoreHeightM`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: window
+          schema: { type: string, enum: [all_time, 24h], default: all_time }
+        - in: query
+          name: rulesetId
+          schema: { type: string, default: standard }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of leaderboard entries.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/LeaderboardPage' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /api/leaderboard/me:
+    get:
+      tags: [leaderboard]
+      summary: The caller's leaderboard row
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: window
+          schema: { type: string, enum: [all_time, 24h], default: all_time }
+        - in: query
+          name: rulesetId
+          schema: { type: string, default: standard }
+      responses:
+        '200':
+          description: Entry or null.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      entry:
+                        nullable: true
+                        allOf: [{ $ref: '#/components/schemas/LeaderboardEntry' }]
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    SessionId:
+      in: path
+      name: id
+      required: true
+      schema: { type: string }
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: false
+      description: Random key per user intent. Retrying the same body with the same key replays the stored response; a different body returns 409.
+      schema: { type: string, minLength: 1, maxLength: 200 }
+    Cursor:
+      in: query
+      name: cursor
+      schema: { type: string }
+    Limit:
+      in: query
+      name: limit
+      schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+
+  schemas:
+    ApiMeta:
+      type: object
+      required: [requestId, apiVersion]
+      properties:
+        requestId: { type: string }
+        apiVersion: { type: integer, enum: [1] }
+
+    ApiFailure:
+      type: object
+      required: [error, meta]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [VALIDATION_ERROR, UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, CONFLICT, EXPIRED, RATE_LIMITED, INTERNAL_ERROR]
+            message: { type: string }
+            details: {}
+        meta: { $ref: '#/components/schemas/ApiMeta' }
+
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [username, email, password]
+      properties:
+        username: { type: string, minLength: 3, maxLength: 24, pattern: '^[A-Za-z0-9_]+$' }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8, maxLength: 128 }
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 1, maxLength: 128 }
+
+    AuthTokens:
+      type: object
+      required: [accessToken, expiresAt, userId]
+      properties:
+        accessToken: { type: string }
+        expiresAt: { type: string, format: date-time }
+        userId: { type: string }
+
+    PlayerProfile:
+      type: object
+      required: [userId, username, avatarUrl, verifiedPersonalBestM]
+      properties:
+        userId: { type: string }
+        username: { type: string }
+        avatarUrl: { type: string, nullable: true }
+        verifiedPersonalBestM: { type: number, nullable: true }
+
+    RulesetConfig:
+      type: object
+      properties:
+        chunkHeightM: { type: number }
+        worldPxPerMeter: { type: number }
+        cellSizeWorldPx: { type: number }
+        maxHeightM: { type: number }
+        maxBlocksPerTower: { type: integer }
+        gravity: { type: number }
+        allowedActionKinds:
+          type: array
+          items: { type: string, enum: [spawn, move, rotate, drop, settle, rebuild] }
+        score:
+          type: object
+          properties:
+            minHeightM: { type: number }
+            maxHeightMPerAcceptedAction: { type: number }
+
+    Session:
+      type: object
+      required: [sessionId, seed, rulesetId, rulesetVersion, config, startedAt]
+      properties:
+        sessionId: { type: string }
+        seed: { type: string }
+        rulesetId: { type: string }
+        rulesetVersion: { type: string }
+        config: { $ref: '#/components/schemas/RulesetConfig' }
+        startedAt: { type: string, format: date-time }
+
+    ActionInput:
+      type: object
+      additionalProperties: false
+      required: [seq, tick, kind, payload]
+      properties:
+        seq: { type: integer, minimum: 0 }
+        tick: { type: integer, minimum: 0 }
+        kind: { type: string, maxLength: 32 }
+        payload: {}
+
+    ScoreSubmitRequest:
+      type: object
+      additionalProperties: false
+      required: [sessionId, heightM, achievedAtTick, lastActionSeq]
+      properties:
+        sessionId: { type: string }
+        heightM: { type: number, minimum: 0 }
+        achievedAtTick: { type: integer, minimum: 0 }
+        lastActionSeq: { type: integer, minimum: 0 }
+
+    Score:
+      type: object
+      required: [id, sessionId, heightM, achievedAt, status, verifiedAt, rejectionCode]
+      properties:
+        id: { type: string }
+        sessionId: { type: string }
+        heightM: { type: number }
+        achievedAt: { type: string, format: date-time }
+        status: { type: string, enum: [pending, verified, rejected] }
+        verifiedAt: { type: string, format: date-time, nullable: true }
+        rejectionCode: { type: string, nullable: true }
+
+    ScorePage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Score' }
+        nextCursor: { type: string, nullable: true }
+
+    LeaderboardEntry:
+      type: object
+      required: [rank, userId, username, avatarUrl, scoreHeightM, scoreAchievedAt, currentHeightM, activeChunkIndex]
+      properties:
+        rank: { type: integer, minimum: 1 }
+        userId: { type: string }
+        username: { type: string }
+        avatarUrl: { type: string, nullable: true }
+        scoreHeightM: { type: number }
+        scoreAchievedAt: { type: string, format: date-time }
+        currentHeightM: { type: number }
+        activeChunkIndex: { type: integer, nullable: true }
+
+    LeaderboardPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/LeaderboardEntry' }
+        nextCursor: { type: string, nullable: true }
+
+    ChunkBlock:
+      type: object
+      additionalProperties: false
+      required: [id, type, xWorldPx, yFromChunkBottomWorldPx, rotationDeg]
+      properties:
+        id: { type: string }
+        type: { type: string, enum: [I, O, T, L, J, S, Z] }
+        xWorldPx: { type: number }
+        yFromChunkBottomWorldPx: { type: number }
+        rotationDeg: { type: number, minimum: 0, exclusiveMaximum: 360 }
+
+    ActiveChunk:
+      type: object
+      additionalProperties: false
+      required: [chunkIndex, startHeightM, endHeightM, blocks]
+      properties:
+        chunkIndex: { type: integer, minimum: 0 }
+        startHeightM: { type: number, minimum: 0 }
+        endHeightM: { type: number, minimum: 0 }
+        blocks:
+          type: array
+          maxItems: 200
+          items: { $ref: '#/components/schemas/ChunkBlock' }
+
+    TowerSnapshotInput:
+      type: object
+      additionalProperties: false
+      required: [rulesetId, rulesetVersion, currentHeightM, totalBlockCount, clientRevision, activeChunk]
+      properties:
+        rulesetId: { type: string }
+        rulesetVersion: { type: string }
+        currentHeightM: { type: number, minimum: 0 }
+        totalBlockCount: { type: integer, minimum: 0 }
+        clientRevision: { type: integer, minimum: 0 }
+        activeChunk:
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/ActiveChunk' }]
+
+    TowerSnapshot:
+      allOf:
+        - $ref: '#/components/schemas/TowerSnapshotInput'
+        - type: object
+          required: [userId, sessionId, revision, updatedAt]
+          properties:
+            userId: { type: string }
+            sessionId: { type: string }
+            revision: { type: integer, minimum: 1 }
+            updatedAt: { type: string, format: date-time }
+
+  responses:
+    Validation:
+      description: Request validation failed.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiFailure' }
+    Unauthenticated:
+      description: Missing or invalid credentials.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiFailure' }
+    Forbidden:
+      description: The resource belongs to another player.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiFailure' }
+    NotFound:
+      description: Resource not found.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiFailure' }
+    Conflict:
+      description: State conflict, stale revision, active session already exists, or idempotency mismatch.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiFailure' }
+    RateLimited:
+      description: Too many requests. May include Retry-After.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiFailure' }

@@ -1,0 +1,31 @@
+{
+  "data": {
+    "items": [
+      {
+        "rank": 1,
+        "userId": "usr_lesharo",
+        "username": "lesharo",
+        "avatarUrl": null,
+        "scoreHeightM": 250,
+        "scoreAchievedAt": "2026-12-11T12:10:00.000Z",
+        "currentHeightM": 235,
+        "activeChunkIndex": 2
+      },
+      {
+        "rank": 2,
+        "userId": "usr_matthew",
+        "username": "matthew",
+        "avatarUrl": null,
+        "scoreHeightM": 210,
+        "scoreAchievedAt": "2026-12-11T12:20:00.000Z",
+        "currentHeightM": 210,
+        "activeChunkIndex": 2
+      }
+    ],
+    "nextCursor": null
+  },
+  "meta": {
+    "requestId": "req_1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d",
+    "apiVersion": 1
+  }
+}

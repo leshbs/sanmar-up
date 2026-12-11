@@ -1,0 +1,140 @@
+// SANMAR UP! — Developer 4 (Backend Core & Leaderboard) production schema.
+// The in-memory store mirrors these constraints for zero-setup dev/tests.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum SessionStatus {
+  active
+  finished
+  expired
+}
+
+enum ScoreStatus {
+  pending
+  verified
+  rejected
+}
+
+model User {
+  id                   String    @id
+  username             String    @unique
+  email                String    @unique
+  passwordHash         String
+  avatarUrl            String?
+  verifiedPersonalBestM Float?
+  createdAt            DateTime  @default(now())
+
+  refreshTokens RefreshToken[]
+  sessions      GameSession[]
+  scores        ScoreRecord[]
+  snapshot      TowerSnapshot?
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@map("refresh_tokens")
+}
+
+model GameSession {
+  id                String        @id
+  userId            String
+  rulesetId         String
+  rulesetVersion    String
+  seed              String
+  status            SessionStatus @default(active)
+  startedAt         DateTime
+  finishedAt        DateTime?
+  acceptedThroughSeq Int          @default(0)
+  config            Json
+
+  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  actions SessionAction[]
+  scores  ScoreRecord[]
+
+  @@index([userId, status])
+  @@map("game_sessions")
+}
+
+model SessionAction {
+  id        String   @id @default(cuid())
+  sessionId String
+  seq       Int
+  tick      Int
+  kind      String
+  payload   Json
+  createdAt DateTime @default(now())
+
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, seq])
+  @@map("session_actions")
+}
+
+model ScoreRecord {
+  id             String      @id
+  userId         String
+  sessionId      String
+  rulesetId      String
+  heightM        Float
+  achievedAt     DateTime
+  achievedAtTick Int
+  lastActionSeq  Int
+  status         ScoreStatus @default(pending)
+  verifiedAt     DateTime?
+  rejectionCode  String?
+  createdAt      DateTime    @default(now())
+
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([rulesetId, status, heightM, achievedAt])
+  @@index([userId, achievedAt])
+  @@map("score_records")
+}
+
+model TowerSnapshot {
+  userId             String   @id
+  sessionId          String
+  rulesetId          String
+  rulesetVersion     String
+  currentHeightM     Float
+  totalBlockCount    Int
+  revision           Int
+  clientRevision     Int
+  activeChunk        Json?
+  updatedAt          DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("tower_snapshots")
+}
+
+// Idempotency results are scoped to (user, method, route, key).
+model IdempotencyKey {
+  scopeKey     String   @id
+  requestHash  String
+  statusCode   Int
+  responseData Json
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("idempotency_keys")
+}

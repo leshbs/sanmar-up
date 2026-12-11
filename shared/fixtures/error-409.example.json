@@ -1,0 +1,13 @@
+{
+  "error": {
+    "code": "CONFLICT",
+    "message": "An online session is already active for this player",
+    "details": {
+      "sessionId": "ses_2d7f7a5e5c0b4d7e9a1b3c5d7e9f1a3b"
+    }
+  },
+  "meta": {
+    "requestId": "req_9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+    "apiVersion": 1
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "data": {
+    "sessionId": "ses_2d7f7a5e5c0b4d7e9a1b3c5d7e9f1a3b",
+    "seed": "a3f19c7b2d4e6f8091a2b3c4d5e6f708",
+    "rulesetId": "standard",
+    "rulesetVersion": "1.0.0",
+    "config": {
+      "chunkHeightM": 100,
+      "worldPxPerMeter": 50,
+      "cellSizeWorldPx": 40,
+      "maxHeightM": 100000,
+      "maxBlocksPerTower": 20000,
+      "gravity": 1,
+      "allowedActionKinds": ["spawn", "move", "rotate", "drop", "settle", "rebuild"],
+      "score": {
+        "minHeightM": 0,
+        "maxHeightMPerAcceptedAction": 500
+      }
+    },
+    "startedAt": "2026-12-11T12:00:00.000Z"
+  },
+  "meta": {
+    "requestId": "req_8f3a1c2d4e5b6a7c8d9e0f1a2b3c4d5e",
+    "apiVersion": 1
+  }
+}

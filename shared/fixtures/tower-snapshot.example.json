@@ -1,0 +1,28 @@
+{
+  "rulesetId": "standard",
+  "rulesetVersion": "1.0.0",
+  "currentHeightM": 150,
+  "totalBlockCount": 42,
+  "clientRevision": 7,
+  "activeChunk": {
+    "chunkIndex": 1,
+    "startHeightM": 100,
+    "endHeightM": 200,
+    "blocks": [
+      {
+        "id": "blk_01",
+        "type": "I",
+        "xWorldPx": 120,
+        "yFromChunkBottomWorldPx": 40,
+        "rotationDeg": 0
+      },
+      {
+        "id": "blk_02",
+        "type": "T",
+        "xWorldPx": 80,
+        "yFromChunkBottomWorldPx": 80,
+        "rotationDeg": 90
+      }
+    ]
+  }
+}
