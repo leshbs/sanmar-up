@@ -82,12 +82,12 @@ export class ApiClientError extends Error {
   readonly details: unknown;
 
   constructor(status: number, failure: ApiFailure | null, fallbackMessage: string) {
-    super(failure?.error.message ?? fallbackMessage);
+    super(failure?.error?.message ?? fallbackMessage);
     this.name = 'ApiClientError';
     this.status = status;
-    this.code = failure?.error.code ?? 'NETWORK_ERROR';
-    this.requestId = failure?.meta.requestId ?? null;
-    this.details = failure?.error.details;
+    this.code = failure?.error?.code ?? 'NETWORK_ERROR';
+    this.requestId = failure?.meta?.requestId ?? null;
+    this.details = failure?.error?.details;
   }
 }
 

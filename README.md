@@ -224,3 +224,15 @@ scripts/             smoke test PowerShell
   leaderboard.
 - `currentHeightM` di leaderboard berasal dari snapshot dan boleh berbeda dari
   `scoreHeightM`.
+
+## Client browser (demo D3)
+
+Gunakan Node >= 20 dan jalankan `npm install` dari root. Jalankan client dengan `npm run dev -w @sanmar/client` (alamat ditampilkan oleh Vite), dan server secara terpisah dengan `npm run dev -w @sanmar/server` pada terminal lain. `npm run build` membangun library dan aplikasi browser; `npm run preview -w @sanmar/client` menyajikan build browser. Ekspor library `ApiClient` tetap tersedia. Demo belum terhubung ke server atau skor verified. Lihat [usulan port D3](docs/USULAN-GAMEPLAY-D3.md) untuk batasan dan review yang diperlukan.
+
+### Akun dan data online
+
+Jalankan server (`npm run dev -w @sanmar/server`) dan client (`npm run dev -w @sanmar/client`) di terminal terpisah. Tombol **Akun & leaderboard** memakai proxy Vite untuk `/api`. Lihat [status integrasi D3](docs/STATUS-INTEGRASI-D3.md) untuk cakupan, retry, dan keterbatasan pemulihan sesi. Tes client ke backend memory: `npm run test:online -w @sanmar/client`.
+
+### Contoh kompetitif dan PWA
+
+Menu **Contoh fitur kompetitif** berisi data dummy yang tidak terhubung ke akun atau efek gameplay. Untuk menguji shell offline, jalankan `npm run build` lalu `npm run preview -w @sanmar/client`; server API tetap dijalankan terpisah jika dibutuhkan. Worker hanya aktif pada build dan tidak menyimpan data API. Strategi sementara, cara uji, dan batasan tercatat di [status P2/PWA](docs/STATUS-P2-PWA-D3.md).
