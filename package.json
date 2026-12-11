@@ -25,6 +25,9 @@
     "prisma:migrate": "npm run prisma:migrate -w @sanmar/server",
     "prisma:deploy": "npm run prisma:deploy -w @sanmar/server",
     "prisma:seed": "npm run prisma:seed -w @sanmar/server",
+    "pg:start": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/pg-test.ps1 start",
+    "pg:stop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/pg-test.ps1 stop",
+    "pg:status": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/pg-test.ps1 status",
     "smoke": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/smoke.ps1"
   }
 }
