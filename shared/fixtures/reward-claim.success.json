@@ -1,0 +1,7 @@
+{
+  "data": {
+    "reward": { "rewardId": "rwd_neon_night_login_badge", "kind": "badge", "status": "claimed", "powerUpKind": null, "amount": null, "claimableAt": "2026-01-01T00:00:00.000Z", "claimedAt": "2026-01-01T12:00:00.000Z" },
+    "powerUp": null
+  },
+  "meta": { "requestId": "req_example", "apiVersion": 1 }
+}

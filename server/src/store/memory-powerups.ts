@@ -24,17 +24,20 @@ export class MemoryPowerUpStore implements PowerUpStore {
   }
 
   async activatePowerUp(input: ActivatePowerUpInput): Promise<PowerUpActivationRecord | null> {
-    const running = await this.findActiveActivation(input.userId, input.now);
+    // Perform all reads and the write in one synchronous turn: awaiting even an
+    // already-resolved promise here permits another activation to interleave.
+    const running = this.activations.find((record) =>
+      record.userId === input.userId && record.expiresAt.getTime() > input.now.getTime());
     if (running) return null;
 
-    const usedInWindow = await this.countActivationsSince(
-      input.userId,
-      input.powerUp.id,
-      input.usageWindowStart,
-    );
+    const matching = this.activations.filter((record) =>
+      record.userId === input.userId && record.powerUpId === input.powerUp.id);
+    const usedInWindow = matching.filter((record) =>
+      record.startedAt.getTime() >= input.usageWindowStart.getTime()).length;
     if (usedInWindow >= input.powerUp.usageLimit) return null;
 
-    const latest = await this.findLatestActivation(input.userId, input.powerUp.id);
+    const latest = matching.reduce<PowerUpActivationRecord | null>((previous, record) =>
+      !previous || record.startedAt.getTime() >= previous.startedAt.getTime() ? record : previous, null);
     if (latest) {
       const readyAt = latest.startedAt.getTime() + input.powerUp.cooldownMs;
       if (readyAt > input.now.getTime()) return null;
@@ -48,7 +51,6 @@ export class MemoryPowerUpStore implements PowerUpStore {
       startedAt: input.now,
       expiresAt: new Date(input.now.getTime() + input.powerUp.durationMs),
     };
-    // No await between the checks above and this push: the checks are atomic.
     this.activations.push(record);
     return { ...record };
   }

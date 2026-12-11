@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { SHAPES, type GameplayPort, type View } from './GameplayPort.js';
+import { BOARD_WIDTH_WORLD_PX, VIEWPORT_HEIGHT_WORLD_PX } from './board.js';
 
 const types = ['I', 'O', 'T', 'L', 'J', 'S', 'Z'] as const;
 
@@ -19,11 +20,11 @@ export class GameScene extends Phaser.Scene {
  }
 
  create() {
-  this.add.image(0, 0, 'arena_background').setOrigin(0).setDisplaySize(300, 600).setScrollFactor(0);
-  // Walls mark the edges of the 300-world-pixel board, not new physics bodies.
-  this.add.image(0, 0, 'board_wall_left').setOrigin(0).setDisplaySize(5, 600).setScrollFactor(0);
-  this.add.image(300, 0, 'board_wall_right').setOrigin(1, 0).setDisplaySize(5, 600).setScrollFactor(0);
-  this.foundation = this.add.image(0, 0, 'foundation').setOrigin(0).setDisplaySize(300, 30);
+  this.add.image(0, 0, 'arena_background').setOrigin(0).setDisplaySize(BOARD_WIDTH_WORLD_PX, VIEWPORT_HEIGHT_WORLD_PX).setScrollFactor(0);
+  // Edge artwork only; it does not create physical walls.
+  this.add.image(0, 0, 'board_wall_left').setOrigin(0).setDisplaySize(5, VIEWPORT_HEIGHT_WORLD_PX).setScrollFactor(0);
+  this.add.image(BOARD_WIDTH_WORLD_PX, 0, 'board_wall_right').setOrigin(1, 0).setDisplaySize(5, VIEWPORT_HEIGHT_WORLD_PX).setScrollFactor(0);
+  this.foundation = this.add.image(0, 0, 'foundation').setOrigin(0).setDisplaySize(BOARD_WIDTH_WORLD_PX, 30);
   this.blocks = this.add.container();
   this.unsubscribe = this.port.subscribe(v => { this.view = v; this.draw(); });
   this.events.once('shutdown', () => this.unsubscribe?.());
@@ -40,7 +41,7 @@ export class GameScene extends Phaser.Scene {
    const width = (Math.max(...cells.map(c => c[0])) + 1) * v.cellSizeWorldPx;
    const height = (Math.max(...cells.map(c => c[1])) + 1) * v.cellSizeWorldPx;
    const sprite = this.add.image(block.xWorldPx, block.yWorldPx, `block-${block.type}`)
-    .setDisplaySize(width, height).setAngle(block.rotationDeg);
+    .setDisplaySize(width, height).setAngle(block.rotationDeg).setAlpha(block.opacity ?? 1);
    this.blocks.add(sprite);
   }
   this.cameras.main.scrollY = v.camera.topWorldPx;

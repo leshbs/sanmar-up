@@ -79,6 +79,9 @@ type InternalEffect = ActiveGameplayEffect & {
 
 type NonPausedState = Exclude<GameplayState, 'paused'>;
 
+type DepartingBlock = { block: PhysicsBlock; elapsedMs: number };
+const DEPARTURE_DURATION_MS = 500;
+
 const CHALLENGE_KINDS: ReadonlySet<string> = new Set(CHALLENGE_EFFECT_KINDS);
 
 export class GameplayEngine implements GameplayPort {
@@ -97,6 +100,8 @@ export class GameplayEngine implements GameplayPort {
   private readonly listeners = new Set<(view: TowerView) => void>();
   private readonly activeEffects = new Map<string, InternalEffect>();
   private readonly seenEffectIds = new Set<string>();
+  private departingBlocks: DepartingBlock[] = [];
+  private activeBlockExited = false;
   private readonly seed: string;
 
   private stateValue: GameplayState = 'aiming';
@@ -259,6 +264,8 @@ export class GameplayEngine implements GameplayPort {
     }
 
     const kind = effect.kind;
+    // A rejected effect must not evict an active effect when the limit is full.
+    if (!this.supportsEffect(kind)) return 'UNSUPPORTED';
     if (
       this.shieldExpiresAtMs !== null &&
       now < this.shieldExpiresAtMs &&
@@ -370,6 +377,16 @@ export class GameplayEngine implements GameplayPort {
 
     this.expireEffects(this.now());
 
+    this.departingBlocks = this.departingBlocks
+      .map((entry) => ({ ...entry, elapsedMs: entry.elapsedMs + deltaMs }))
+      .filter((entry) => entry.elapsedMs < DEPARTURE_DURATION_MS);
+    for (const block of this.physics.getBlocks()) {
+      if (block.phase === 'aiming' || block.phase === 'removed' || this.rules.isBlockInsideBoard(block)) continue;
+      this.departingBlocks.push({ block, elapsedMs: 0 });
+      this.physics.removeBlocks([block.id]);
+      if (block.id === this.activeBlockId) this.activeBlockExited = true;
+    }
+
     const previousSnapshot = JSON.stringify(this.getSnapshotInput());
     const update = this.updateTower();
     if (JSON.stringify(this.getSnapshotInput()) !== previousSnapshot) {
@@ -390,6 +407,15 @@ export class GameplayEngine implements GameplayPort {
 
   getRenderBlocks(): readonly PhysicsBlock[] {
     return this.physics.getBlocks();
+  }
+
+  getDepartingBlocks(): readonly (PhysicsBlock & { opacity: number })[] {
+    return this.departingBlocks.map(({ block, elapsedMs }) => ({
+      ...block,
+      xWorldPx: Math.max(this.rules.config.boardLeftWorldPx + 10, Math.min(this.rules.config.boardRightWorldPx - 10, block.xWorldPx)),
+      yWorldPx: block.yWorldPx + 40 * elapsedMs / DEPARTURE_DURATION_MS,
+      opacity: 1 - elapsedMs / DEPARTURE_DURATION_MS,
+    }));
   }
 
   getVisibleRenderBlocks(paddingWorldPx = 0): readonly PhysicsBlock[] {
@@ -477,6 +503,8 @@ export class GameplayEngine implements GameplayPort {
     this.generator.reset(this.seed);
     this.clearEffects();
     this.activeBlockId = null;
+    this.departingBlocks = [];
+    this.activeBlockExited = false;
     this.accumulatorMs = 0;
     this.settleTimerMs = 0;
     this.dropElapsedMs = 0;
@@ -496,13 +524,17 @@ export class GameplayEngine implements GameplayPort {
       this.physics.getBlocks(),
       this.physics.getContactEdges(),
     );
-    this.score.update(update.currentHeightM, this.now());
+    if (this.activeBlockId !== null && (this.stateValue === 'falling' || this.stateValue === 'settling') && update.validBlockIds.has(this.activeBlockId)) {
+      this.score.setCurrentHeight(update.currentHeightM);
+    } else {
+      this.score.update(update.currentHeightM, this.now());
+    }
     return update;
   }
 
   private advanceState(deltaMs: number, update: TowerUpdate): void {
     if (this.stateValue === 'aiming') {
-      if (update.collapsed) this.handleCollapse();
+      if (update.collapsed && update.validBlocks.length === 0) this.handleCollapse();
       return;
     }
 
@@ -520,7 +552,7 @@ export class GameplayEngine implements GameplayPort {
 
     const active = this.findBlock(this.activeBlockId);
     if (!active || active.phase === 'removed') {
-      this.handleDropFailure();
+      this.handleDropFailure(this.activeBlockExited ? 'OUT_OF_BOUNDS' : 'SETTLE_TIMEOUT');
       return;
     }
 
@@ -555,15 +587,16 @@ export class GameplayEngine implements GameplayPort {
       return;
     }
 
-    if (update.collapsed) this.handleCollapse();
+    if (update.collapsed && update.validBlocks.length === 0) this.handleCollapse();
   }
 
   private finalizeLanding(update: TowerUpdate): void {
-    if (update.collapsed) {
+    if (update.collapsed && update.validBlocks.length === 0) {
       this.handleCollapse();
       return;
     }
 
+    this.score.update(update.currentHeightM, this.now());
     this.score.recordCandidate(update.currentHeightM, this.now());
     this.activeBlockId = null;
     this.setState('aiming');
@@ -587,13 +620,17 @@ export class GameplayEngine implements GameplayPort {
     this.notify();
   }
 
-  private handleDropFailure(): void {
+  private handleDropFailure(reason: 'SETTLE_TIMEOUT' | 'OUT_OF_BOUNDS' = 'SETTLE_TIMEOUT'): void {
     if (this.stateValue === 'rebuilding') return;
     if (this.activeBlockId !== null) {
       this.physics.removeBlocks([this.activeBlockId]);
       this.activeBlockId = null;
+      const before = JSON.stringify(this.getSnapshotInput());
+      this.updateTower();
+      if (JSON.stringify(this.getSnapshotInput()) !== before) this.clientRevisionValue += 1;
     }
-    this.lastFailureValue = 'SETTLE_TIMEOUT';
+    this.lastFailureValue = reason;
+    this.activeBlockExited = false;
     this.setState('rebuilding');
     this.settleTimerMs = 0;
     this.dropElapsedMs = 0;
@@ -647,6 +684,27 @@ export class GameplayEngine implements GameplayPort {
 
   private findBlock(id: string): PhysicsBlock | undefined {
     return this.physics.getBlocks().find((block) => block.id === id);
+  }
+
+  private supportsEffect(kind: string): boolean {
+    const modifier = isPhysicsModifierPort(this.physics) ? this.physics : null;
+    switch (kind) {
+      case 'gravity':
+      case 'gravity_modifier':
+      case 'knockback':
+      case 'wobble':
+        return modifier !== null;
+      case 'stability':
+      case 'stabilizer':
+      case 'anchor':
+        return typeof modifier?.setStabilityMultiplier === 'function';
+      case 'slow_motion':
+      case 'shield':
+      case 'preview':
+        return true;
+      default:
+        return false;
+    }
   }
 
   private applyEffectKind(

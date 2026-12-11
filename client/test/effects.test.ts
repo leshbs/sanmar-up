@@ -83,6 +83,17 @@ test('expired and unsupported effects are rejected', () => {
   );
 });
 
+test('an unsupported effect cannot evict an existing effect at capacity', () => {
+  const rules = createRules({ effect: { maxActiveEffects: 1 } });
+  const physics = createFakePhysics(rules);
+  const clock = { now: 1_000_000 };
+  const engine = new GameplayEngine({ physics, rules, seed: 'effects', rulesetId: 'standard', rulesetVersion: '1.0.0', now: () => clock.now });
+  assert.equal(engine.applyAuthorizedEffect(effect('gravity', 'gravity', clock)), 'APPLIED');
+  assert.equal(engine.applyAuthorizedEffect(effect('magnet', 'magnet', clock)), 'UNSUPPORTED');
+  assert.equal(engine.getEffectState().gravityMultiplier, 1.5);
+  assert.deepEqual(engine.getEffectState().active.map(item => item.effectId), ['gravity']);
+});
+
 test('effect duration is clamped by the ruleset and server expiry', () => {
   const { engine, clock, rules } = createEngine();
   engine.applyAuthorizedEffect(

@@ -2,6 +2,8 @@
 
 # SANMAR UP!
 
+**Adendum keputusan tim:** [Keputusan produk dan integrasi](docs/KEPUTUSAN-PRODUK.md) menetapkan target terbaru untuk board, collapse, sesi/replay, efek dan reward. Jika bagian lama di bawah berbeda, adendum menjadi acuan produk; status implementasi tetap diperiksa pada kode dan daftar pekerjaan.
+
 **Build Higher. Think Smarter. Compete Globally.**
 
 | Informasi | Detail |

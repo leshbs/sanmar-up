@@ -4,6 +4,8 @@
 **Acuan:** [SANMAR UP PRD.md](SANMAR%20UP%20PRD.md), versi 1.0  
 **Cakupan:** kesepakatan teknis dan cara kerja lima developer, bukan kontrak hukum atau ketenagakerjaan.
 
+**Adendum produk yang disepakati:** [Keputusan produk dan integrasi](docs/KEPUTUSAN-PRODUK.md) memperbarui target P0–P2, termasuk board 10 sel, collapse parsial, replay server dan skor kompetitif pending sampai replay lolos. Jika uraian lama di bawah berbeda, ikuti adendum untuk target produk; implementasi dan perubahan API/schema masih harus diselesaikan serta direview. Jangan menganggap fitur tersebut sudah tersedia hanya karena tercantum di adendum.
+
 Daftar tugas per developer: [Jobdesk dan To-do List](JOBDESK-DAN-TODO.md).
 
 Dokumen ini menetapkan bahasa bersama agar pekerjaan dapat berjalan paralel. Aturan yang disebut **PRD final** mengikuti keputusan PRD; aturan **usulan awal** adalah titik mulai yang dapat diubah melalui proses perubahan kontrak. Tidak ada konfigurasi yang dianggap sudah diterapkan pada GitHub atau server hanya karena ditulis di sini.

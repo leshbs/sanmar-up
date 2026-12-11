@@ -179,6 +179,17 @@ test('obviously impossible scores are rejected and never reach the leaderboard',
   assert.equal(json<ApiSuccess<ScoreDto>>(detail).data.status, 'rejected');
 });
 
+test('score growth is bounded by its claimed action sequence', async (t) => {
+  const { app } = await createTestContext();
+  t.after(() => app.close());
+  const player = await playerWithSession(app, 'score_claim_seq', 5);
+  const rejected = await submitScore(app, player.account.token, player.session.sessionId, 1, 0);
+  assert.equal(rejected.status, 'rejected');
+  assert.equal(rejected.rejectionCode, 'HEIGHT_GROWTH_IMPLAUSIBLE');
+  const board = await app.inject({ method: 'GET', url: '/api/leaderboard/global', headers: auth(player.account.token) });
+  assert.equal(json<ApiSuccess<Page<LeaderboardEntry>>>(board).data.items.length, 0);
+});
+
 test('leaderboard pagination and own-rank lookup work', async (t) => {
   const { app } = await createTestContext();
   t.after(() => app.close());

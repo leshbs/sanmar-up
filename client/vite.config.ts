@@ -15,4 +15,4 @@ function offlineShell() {
   await writeFile(join(root,'sw.js'),source);
  } };
 }
-export default defineConfig({ server:{proxy:{'/api':'http://127.0.0.1:3000'}},preview:{proxy:{'/api':'http://127.0.0.1:3000'}},build:{outDir:'dist/browser'},plugins:[offlineShell()] });
+export default defineConfig({ server:{proxy:{'/api':{target:'http://127.0.0.1:3000',ws:true}}},preview:{proxy:{'/api':{target:'http://127.0.0.1:3000',ws:true}}},build:{outDir:'dist/browser'},plugins:[offlineShell()] });

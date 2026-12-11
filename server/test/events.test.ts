@@ -5,8 +5,8 @@ import {
   type ApiFailure,
   type ApiSuccess,
   type RewardDto,
+  type RewardClaimDto,
 } from '@sanmar/shared';
-import type { RewardClaimDto } from '../src/modules/events/service.js';
 import { auth, createAccount, createTestContext, json } from './helpers.js';
 
 const START = new Date('2026-01-01T12:00:00.000Z');

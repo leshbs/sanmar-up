@@ -7,8 +7,10 @@ import {
   type ApiSuccess,
   type InventoryItemDto,
   type PowerUpDto,
+  type ActivePowerUpDto, type PowerUpActivationDto, type PowerUpInventoryDto,
 } from '@sanmar/shared';
-import type { ActivePowerUpDto, PowerUpActivationDto, PowerUpInventoryDto } from '../src/modules/powerups/service.js';
+import { MemoryPowerUpStore } from '../src/store/memory-powerups.js';
+import { POWER_UP_CATALOG } from '../src/modules/powerups/bank.js';
 import { auth, createAccount, createTestContext, json } from './helpers.js';
 
 async function catalog(app: Parameters<typeof createAccount>[0]): Promise<PowerUpDto[]> {
@@ -198,4 +200,13 @@ test('unknown power-ups are 404 and activation needs auth', async (t) => {
   assert.equal(state.active, null);
   const magnet = state.items.find((item: InventoryItemDto) => item.powerUpId === 'puw_magnet');
   assert.equal(magnet?.cooldownEndsAt, null);
+});
+
+test('concurrent activations for one player allow only one active power-up', async () => {
+  const store = new MemoryPowerUpStore(POWER_UP_CATALOG);
+  const now = new Date('2026-01-01T00:00:00Z');
+  const [first, second] = await Promise.all(POWER_UP_CATALOG.slice(0, 2).map((powerUp) =>
+    store.activatePowerUp({ userId: 'player', powerUp, now, usageWindowStart: new Date(now.getTime() - 86_400_000) })));
+  assert.equal([first, second].filter(Boolean).length, 1);
+  assert.ok(await store.findActiveActivation('player', now));
 });

@@ -116,6 +116,7 @@ export type SessionDto = {
 };
 
 export type ActiveSessionDto = {
+  /** Metadata only: not enough to restore a game or its physics state. */
   session: {
     sessionId: string;
     rulesetId: string;
@@ -132,6 +133,7 @@ export type FinishSessionDto = {
 };
 
 export type ActionInput = {
+  /** Transport fields only; replay validation and deterministic ordering are not implemented. */
   seq: number;
   tick: number;
   kind: string;
@@ -198,6 +200,7 @@ export type ActiveChunk = {
 };
 
 export type TowerSnapshot = {
+  /** Display snapshot of the active chunk, not a recovery checkpoint. */
   userId: string;
   sessionId: string;
   rulesetId: string;

@@ -96,6 +96,21 @@ test('collapse moves the engine to rebuilding without lowering personal best', (
   assert.equal(engine.getView().localPersonalBestM, bestBefore);
 });
 
+test('partial collapse keeps the round active and preserves the best', () => {
+  const { engine, physics } = createEngine();
+  physics.addSettledBlock({ id: 'lower', type: 'O', xWorldPx: 200, topYWorldPx: 520 });
+  physics.addSettledBlock({ id: 'upper', type: 'O', xWorldPx: 200, topYWorldPx: 400 });
+  physics.setManualContactEdges([{ a: 'foundation', b: 'lower' }, { a: 'lower', b: 'upper' }]);
+  engine.tick(16);
+  const best = engine.getView().localPersonalBestM;
+  physics.removeBlocks(['upper']);
+  physics.setManualContactEdges([{ a: 'foundation', b: 'lower' }]);
+  engine.tick(16);
+  assert.equal(engine.getView().state, 'aiming');
+  assert.ok(engine.getView().currentHeightM < best);
+  assert.equal(engine.getView().localPersonalBestM, best);
+});
+
 test('snapshot revision advances when the height changes', () => {
   const { engine } = createEngine();
   const initialRevision = engine.getSnapshotInput().clientRevision;
@@ -133,6 +148,37 @@ test('a stationary disconnected block times out instead of scoring', () => {
   assert.equal(engine.getLastFailure(), 'SETTLE_TIMEOUT');
   assert.equal(engine.getView().currentHeightM, 0);
   assert.equal(engine.getView().localPersonalBestM, 0);
+});
+
+test('timeout during post-settle delay does not record the unfinished block', () => {
+  const rules = createRules({ settleTimeoutMs: 1500, postSettleDelayMs: 2000 });
+  const physics = createFakePhysics(rules);
+  const engine = new GameplayEngine({ physics, rules, seed: 'timeout', rulesetId: 'standard', rulesetVersion: '1.0.0' });
+  engine.drop();
+  tickFor(engine, 1600);
+  assert.equal(engine.getLastFailure(), 'SETTLE_TIMEOUT');
+  assert.equal(engine.getView().currentHeightM, 0);
+  assert.equal(engine.getView().localPersonalBestM, 0);
+  assert.equal(engine.getScoreState().records.length, 0);
+  engine.rebuild();
+  assert.equal(engine.getView().state, 'aiming');
+  assert.equal(engine.getView().blockCount, 0);
+});
+
+test('an active block leaving the board fades for 500 ms and reports the cause', () => {
+  const { engine, physics } = createEngine();
+  const id = engine.getView().activeBlock!.id;
+  engine.drop();
+  physics.teleportBlock(id, { xWorldPx: -200, phase: 'falling' });
+  engine.tick(1);
+  assert.equal(engine.getLastFailure(), 'OUT_OF_BOUNDS');
+  assert.equal(engine.getView().state, 'rebuilding');
+  assert.equal(physics.getBlock(id), undefined);
+  assert.equal(engine.getDepartingBlocks()[0]?.opacity, 1);
+  engine.tick(250);
+  assert.equal(engine.getDepartingBlocks()[0]?.opacity, 0.5);
+  engine.tick(250);
+  assert.equal(engine.getDepartingBlocks().length, 0);
 });
 
 test('resetSession returns to a clean aiming state', () => {

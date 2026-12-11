@@ -65,6 +65,7 @@ export class WebSocketEventTransport implements EventTransport {
 
   private handleConnection(socket: WebSocket): void {
     const authTimeoutMs = this.options.authTimeoutMs ?? DEFAULT_AUTH_TIMEOUT_MS;
+    let authenticating = false;
     const timer = setTimeout(() => {
       if (!this.listeners.has(socket)) socket.close(4408, 'auth_timeout');
     }, authTimeoutMs);
@@ -80,6 +81,13 @@ export class WebSocketEventTransport implements EventTransport {
         // chatty client cannot grow server state.
         return;
       }
+      // Ticket consumption may be asynchronous. Do not permit multiple auth
+      // messages to race, or a later ticket to change the socket's identity.
+      if (authenticating) {
+        socket.close(4400, 'invalid_message');
+        return;
+      }
+      authenticating = true;
 
       let message: SocketAuthMessage;
       try {
@@ -93,16 +101,20 @@ export class WebSocketEventTransport implements EventTransport {
         return;
       }
 
-      clearTimeout(timer);
-      const record = await this.options.tickets.consumeTicket(
-        message.ticket,
-        this.options.clock.now(),
-      );
+      let record;
+      try {
+        record = await this.options.tickets.consumeTicket(message.ticket, this.options.clock.now());
+      } catch {
+        socket.close(1011, 'auth_error');
+        return;
+      }
+      if (socket.readyState !== socket.OPEN) return;
       if (!record) {
         socket.close(4401, 'auth_failed');
         return;
       }
 
+      clearTimeout(timer);
       this.listeners.set(socket, record.userId);
       socket.on('close', () => this.listeners.delete(socket));
       socket.send(JSON.stringify({ type: 'ready', userId: record.userId, apiVersion: 1 }));

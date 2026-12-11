@@ -1,0 +1,74 @@
+{
+  "data": {
+    "items": [
+      {
+        "powerUpId": "puw_shield",
+        "kind": "shield",
+        "quantity": 5,
+        "usesRemaining": 5,
+        "cooldownEndsAt": null
+      },
+      {
+        "powerUpId": "puw_stabilizer",
+        "kind": "stabilizer",
+        "quantity": 5,
+        "usesRemaining": 5,
+        "cooldownEndsAt": null
+      },
+      {
+        "powerUpId": "puw_anchor",
+        "kind": "anchor",
+        "quantity": 4,
+        "usesRemaining": 4,
+        "cooldownEndsAt": null
+      },
+      {
+        "powerUpId": "puw_magnet",
+        "kind": "magnet",
+        "quantity": 6,
+        "usesRemaining": 6,
+        "cooldownEndsAt": null
+      },
+      {
+        "powerUpId": "puw_slow_motion",
+        "kind": "slow_motion",
+        "quantity": 4,
+        "usesRemaining": 4,
+        "cooldownEndsAt": null
+      },
+      {
+        "powerUpId": "puw_preview",
+        "kind": "preview",
+        "quantity": 8,
+        "usesRemaining": 8,
+        "cooldownEndsAt": null
+      },
+      {
+        "powerUpId": "puw_special_block",
+        "kind": "special_block",
+        "quantity": 3,
+        "usesRemaining": 3,
+        "cooldownEndsAt": null
+      },
+      {
+        "powerUpId": "puw_gravity_modifier",
+        "kind": "gravity_modifier",
+        "quantity": 3,
+        "usesRemaining": 3,
+        "cooldownEndsAt": null
+      },
+      {
+        "powerUpId": "puw_precision_drop",
+        "kind": "precision_drop",
+        "quantity": 6,
+        "usesRemaining": 6,
+        "cooldownEndsAt": null
+      }
+    ],
+    "active": null
+  },
+  "meta": {
+    "requestId": "req_example",
+    "apiVersion": 1
+  }
+}

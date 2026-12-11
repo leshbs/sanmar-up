@@ -14,10 +14,10 @@ test(
   'PrismaCompetitiveStore enforces token, quota and attempt rules in the database',
   { skip: !enabled, timeout: 60_000 },
   async () => {
-    const { loadConfig } = await import('../src/config.js');
-    const { PrismaStore } = await import('../src/store/prisma.js');
-    const { PrismaCompetitiveStore } = await import('../src/store/prisma-competitive.js');
-    const { QUIZ_BANK } = await import('../src/modules/quiz/bank.js');
+    const { loadConfig } = await import('../../src/config.js');
+    const { PrismaStore } = await import('../../src/store/prisma.js');
+    const { PrismaCompetitiveStore } = await import('../../src/store/prisma-competitive.js');
+    const { QUIZ_BANK } = await import('../../src/modules/quiz/bank.js');
     const { COMPETITIVE_LIMITS } = await import('@sanmar/shared');
 
     const config = loadConfig({ ...process.env, STORE: 'prisma' });

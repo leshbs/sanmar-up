@@ -20,9 +20,9 @@ database di lingkungan lain.
   penyimpanan respons idempotensi. Crash setelah efek sebelum respons disimpan
   masih bisa menghasilkan duplikasi. Selesaikan bersama D4 sebelum multi-instance.
 - Hanya skor `verified` masuk leaderboard, tetapi `verified` berarti lulus cek
-  dasar, bukan validasi permainan. Batas pertumbuhan menggunakan seluruh
-  `acceptedThroughSeq`, bahkan jika `lastActionSeq` yang diklaim lebih kecil;
-  payload action dan waktu juga belum membuktikan simulasi. Klien dapat mengirim
+  dasar, bukan validasi permainan. Batas pertumbuhan menggunakan
+  `lastActionSeq` yang diklaim dan tidak boleh melebihi log yang diterima;
+  payload action dan waktu belum membuktikan simulasi. Klien dapat mengirim
   aksi dan tinggi palsu yang tampak masuk akal.
 
 ## Rilis dan skala

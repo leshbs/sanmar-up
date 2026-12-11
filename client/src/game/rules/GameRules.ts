@@ -272,13 +272,12 @@ export class GameRules {
     blocks: readonly PhysicsBlock[],
     contactEdges: readonly ContactEdge[],
   ): TowerMeasurements {
-    const connected = this.connectedBlockIds(blocks, contactEdges);
+    const eligible = blocks.filter((block) => this.isBlockStable(block) && this.isBlockInsideBoard(block));
+    const connected = this.connectedBlockIds(eligible, contactEdges);
     const validBlocks: PhysicsBlock[] = [];
 
-    for (const block of blocks) {
+    for (const block of eligible) {
       if (!connected.has(block.id)) continue;
-      if (!this.isBlockStable(block)) continue;
-      if (!this.isBlockInsideBoard(block)) continue;
       validBlocks.push(block);
     }
 

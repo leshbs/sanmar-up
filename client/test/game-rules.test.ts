@@ -85,6 +85,15 @@ test('an unconnected tower has zero height', () => {
   assert.equal(measurements.validBlocks.length, 0);
 });
 
+test('unstable or out-of-board contacts cannot bridge a valid structure', () => {
+  const rules = new GameRules();
+  const edges = [{ a: 'foundation', b: 'base' }, { a: 'base', b: 'bridge' }, { a: 'bridge', b: 'top' }];
+  for (const bridge of [block('bridge', 200, 440, { phase: 'falling' }), block('bridge', -200, 440)]) {
+    const result = rules.computeTowerMeasurements([block('base', 200, 520), bridge, block('top', 200, 360)], edges);
+    assert.deepEqual(result.validBlocks.map(item => item.id), ['base']);
+  }
+});
+
 test('collapse classification uses the configured drop', () => {
   const rules = new GameRules({ collapseDropM: 1.5 });
   assert.deepEqual(rules.classifyCollapse(10, 10), {

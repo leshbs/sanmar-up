@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { QUIZ_BANK } from '../src/modules/quiz/bank.js';
 import {
   ackChallenge,
@@ -81,4 +82,21 @@ test('challenge effects are deterministic per challenge and ruleset-bounded', as
   });
   const same = JSON.parse(detail.body).data as typeof challenge;
   assert.deepEqual(same.effect, challenge.effect);
+});
+
+test('power-up inventory, event and reward claim match their fixtures', async (t) => {
+  const { app } = await createTestContext();
+  t.after(() => app.close());
+  const account = await createAccount(app, 'fixture_rewards');
+  const headers = { authorization: `Bearer ${account.token}` };
+  const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../../shared/fixtures/${name}.success.json`, import.meta.url), 'utf8')).data;
+  const inventory = await app.inject({ method: 'GET', url: '/api/powerups/me/inventory', headers });
+  assert.equal(inventory.statusCode, 200);
+  assert.deepEqual(inventory.json().data, fixture('powerup-inventory'));
+  const event = await app.inject({ method: 'GET', url: '/api/events/neon_night' });
+  assert.equal(event.statusCode, 200);
+  assert.deepEqual(event.json().data, fixture('event'));
+  const claim = await app.inject({ method: 'POST', url: '/api/rewards/rwd_neon_night_login_badge/claim', headers });
+  assert.equal(claim.statusCode, 200);
+  assert.deepEqual(claim.json().data, fixture('reward-claim'));
 });

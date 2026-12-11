@@ -1,0 +1,13 @@
+{
+  "data": {
+    "eventId": "evt_neon_night", "slug": "neon_night", "title": "Neon Night",
+    "kind": "cosmetic", "rulesetId": "standard",
+    "startsAt": "2026-01-01T00:00:00.000Z", "endsAt": "2026-01-08T00:00:00.000Z",
+    "state": "active", "modifiers": [],
+    "rewards": [
+      { "rewardId": "rwd_neon_night_login_badge", "kind": "badge", "status": "claimable", "powerUpKind": null, "amount": null, "claimableAt": "2026-01-01T00:00:00.000Z", "claimedAt": null },
+      { "rewardId": "rwd_neon_night_neon_theme", "kind": "cosmetic", "status": "locked", "powerUpKind": null, "amount": 1, "claimableAt": "2026-01-03T00:00:00.000Z", "claimedAt": null }
+    ]
+  },
+  "meta": { "requestId": "req_example", "apiVersion": 1 }
+}

@@ -152,9 +152,12 @@ export class MemoryStore implements Store {
     if (!session) throw apiErrors.notFound('Session not found');
     if (session.status !== 'active') throw apiErrors.conflict('Session is not active');
 
-    const existing = this.actions.get(sessionId) ?? [];
+    // Validate the whole batch before replacing the stored log. A later
+    // conflict must not leave earlier actions from the batch behind.
+    const existing = [...(this.actions.get(sessionId) ?? [])];
     const bySeq = new Map(existing.map((action) => [action.seq, action]));
     let expected = session.acceptedThroughSeq + 1;
+    let lastTick = existing.find((action) => action.seq === session.acceptedThroughSeq)?.tick ?? 0;
 
     for (const action of batch) {
       const previous = bySeq.get(action.seq);
@@ -176,9 +179,13 @@ export class MemoryStore implements Store {
           received: action.seq,
         });
       }
+      if (action.tick < lastTick) {
+        throw apiErrors.conflict('Action tick must not go backwards', { previousTick: lastTick, received: action.tick });
+      }
       existing.push(action);
       bySeq.set(action.seq, action);
       expected += 1;
+      lastTick = action.tick;
     }
 
     this.actions.set(sessionId, existing);

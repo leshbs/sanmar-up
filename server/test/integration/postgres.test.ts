@@ -13,8 +13,8 @@ test(
   'PrismaStore persists users, sessions, actions, scores and snapshots',
   { skip: !enabled, timeout: 60_000 },
   async () => {
-    const { loadConfig } = await import('../src/config.js');
-    const { PrismaStore } = await import('../src/store/prisma.js');
+    const { loadConfig } = await import('../../src/config.js');
+    const { PrismaStore } = await import('../../src/store/prisma.js');
     const { cloneRulesetConfig, STANDARD_RULESET } = await import('@sanmar/shared');
 
     const config = loadConfig({ ...process.env, STORE: 'prisma' });
@@ -61,6 +61,11 @@ test(
         },
       ]);
       assert.equal(accepted, 1);
+
+      const next = { sessionId, seq: 2, tick: 9, kind: 'move', payload: { xWorldPx: 2 }, createdAt: now };
+      await assert.rejects(store.appendActions(sessionId, [next]));
+      assert.equal((await store.findSessionById(sessionId))?.acceptedThroughSeq, 1);
+      assert.equal(await store.appendActions(sessionId, [{ ...next, tick: 10 }]), 2);
 
       const score = await store.createScore({
         id: `scr_it_${suffix}`,

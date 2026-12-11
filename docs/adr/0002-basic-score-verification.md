@@ -20,7 +20,7 @@ Every `POST /api/scores`:
 3. Receives basic checks:
    - `heightM` finite, ≥ `score.minHeightM`, ≤ ruleset `maxHeightM`.
    - `lastActionSeq` ≤ the session's `acceptedThroughSeq`.
-   - `heightM` ≤ `acceptedThroughSeq × score.maxHeightMPerAcceptedAction`.
+   - `heightM` ≤ `lastActionSeq × score.maxHeightMPerAcceptedAction`.
 4. Becomes `rejected` with a `rejectionCode`, or `verified` when the checks pass.
 5. On verification, updates the player's verified personal best if higher.
 

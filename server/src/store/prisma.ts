@@ -326,6 +326,13 @@ export class PrismaStore implements Store {
         });
         const bySeq = new Map(existing.map((action) => [action.seq, action]));
         let expected = session.acceptedThroughSeq + 1;
+        const lastAction = session.acceptedThroughSeq === 0 ? null : await tx.sessionAction.findUnique({
+          where: { sessionId_seq: { sessionId, seq: session.acceptedThroughSeq } },
+        });
+        if (session.acceptedThroughSeq > 0 && !lastAction) {
+          throw apiErrors.conflict('Session action log is incomplete');
+        }
+        let lastTick = lastAction?.tick ?? 0;
         const toCreate: Prisma.SessionActionCreateManyInput[] = [];
 
         for (const action of batch) {
@@ -348,6 +355,9 @@ export class PrismaStore implements Store {
               received: action.seq,
             });
           }
+          if (action.tick < lastTick) {
+            throw apiErrors.conflict('Action tick must not go backwards', { previousTick: lastTick, received: action.tick });
+          }
           toCreate.push({
             sessionId,
             seq: action.seq,
@@ -357,6 +367,7 @@ export class PrismaStore implements Store {
             createdAt: action.createdAt,
           });
           expected += 1;
+          lastTick = action.tick;
         }
 
         if (toCreate.length > 0) {

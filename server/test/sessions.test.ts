@@ -112,6 +112,37 @@ test('creates one active session, enforces ordering and finishes idempotently', 
   assert.equal(forbidden.statusCode, 403);
 });
 
+test('a rejected action batch leaves no partial actions behind', async (t) => {
+  const { app } = await createTestContext();
+  t.after(() => app.close());
+  const account = await createAccount(app, 'atomic_batch');
+  const session = await startSession(app, account.token);
+  await sendActions(app, account.token, session.sessionId, makeActions(1));
+  const failed = await app.inject({
+    method: 'POST', url: `/api/game/sessions/${session.sessionId}/actions`,
+    headers: auth(account.token),
+    payload: { actions: [...makeActions(1, 2), ...makeActions(1, 4)] },
+  });
+  assert.equal(failed.statusCode, 409);
+  const replacement = { ...makeActions(1, 2)[0]!, payload: { xWorldPx: 99 } };
+  assert.equal((await sendActions(app, account.token, session.sessionId, [replacement])).acceptedThroughSeq, 2);
+});
+
+test('action ticks cannot go backwards, including across batches and retries', async (t) => {
+  const { app } = await createTestContext();
+  t.after(() => app.close());
+  const account = await createAccount(app, 'action_ticks');
+  const session = await startSession(app, account.token);
+  const first = makeActions(2);
+  await sendActions(app, account.token, session.sessionId, first);
+  const request = { method: 'POST' as const, url: `/api/game/sessions/${session.sessionId}/actions`, headers: auth(account.token) };
+  const backwards = await app.inject({ ...request, payload: { actions: [{ ...makeActions(1, 3)[0]!, tick: 19 }] } });
+  assert.equal(backwards.statusCode, 409);
+  const withinBatch = await app.inject({ ...request, payload: { actions: [{ ...makeActions(1, 3)[0]!, tick: 21 }, { ...makeActions(1, 4)[0]!, tick: 20 }] } });
+  assert.equal(withinBatch.statusCode, 409);
+  assert.equal((await sendActions(app, account.token, session.sessionId, [...first, { ...makeActions(1, 3)[0]!, tick: 20 }])).acceptedThroughSeq, 3);
+});
+
 test('rejects unknown rulesets and malformed action batches', async (t) => {
   const { app } = await createTestContext();
   t.after(() => app.close());

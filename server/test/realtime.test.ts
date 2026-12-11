@@ -13,7 +13,7 @@ import { FakeClock } from '../src/clock.js';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { ForwardingEventTransport } from '../src/events/transport.js';
-import { MemorySocketTicketStore } from '../src/events/tickets.js';
+import { MemorySocketTicketStore, type SocketTicketStore } from '../src/events/tickets.js';
 import { socketEvent, WebSocketEventTransport } from '../src/events/websocket.js';
 import { createChallenge, mintChallengeToken } from './competitive-helpers.js';
 import { auth, createAccount, createTestContext, json } from './helpers.js';
@@ -28,7 +28,7 @@ type SocketPair = {
 
 /** Attaches a real socket server to a throwaway HTTP server on an ephemeral port. */
 async function openSocketServer(
-  tickets: MemorySocketTicketStore,
+  tickets: SocketTicketStore,
   clock: FakeClock,
   authTimeoutMs?: number,
 ): Promise<SocketPair> {
@@ -206,6 +206,29 @@ test('a socket that never authenticates is closed after the grace period', async
   const silent = await connect(pair.port);
   const closed = waitForClose(silent);
   assert.equal(await closed, 4408);
+  assert.equal(pair.transport.connectionCount, 0);
+});
+
+test('a second auth message cannot race an unfinished ticket lookup', async (t) => {
+  const clock = new FakeClock(START);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const tickets = new MemorySocketTicketStore();
+  await tickets.createTicket({ id: 'ticket_first', userId: 'first', createdAt: clock.now(), expiresAt: new Date(clock.now().getTime() + 30_000), usedAt: null });
+  const delayed: SocketTicketStore = {
+    createTicket: (ticket) => tickets.createTicket(ticket),
+    deleteExpiredTickets: (now) => tickets.deleteExpiredTickets(now),
+    consumeTicket: async (id, now) => { await gate; return tickets.consumeTicket(id, now); },
+  };
+  const pair = await openSocketServer(delayed, clock, 1000);
+  t.after(async () => { release(); await pair.close(); });
+  const socket = await connect(pair.port);
+  const closed = waitForClose(socket);
+  socket.send(JSON.stringify({ type: 'auth', ticket: 'ticket_first' }));
+  socket.send(JSON.stringify({ type: 'auth', ticket: 'ticket_other' }));
+  assert.equal(await closed, 4400);
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(pair.transport.connectionCount, 0);
 });
 

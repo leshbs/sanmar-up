@@ -83,3 +83,133 @@ test('same fixed-step inputs reproduce the same snapshots', () => {
   };
   assert.deepEqual(run(), run());
 });
+
+test('Matter collapse and rebuild preserve local and verified best and return the camera', () => {
+  const r = rules(), p = new MatterPhysicsPort(r);
+  const game = new GameplayEngine({ physics: p, rules: r, seed: 'physics-demo', rulesetId: 'standard', rulesetVersion: '1.0.0', verifiedPersonalBestM: 9 });
+  game.drop();
+  for (let i = 0; i < 240; i++) game.tick(1000 / 60);
+  const before = game.getView();
+  const settled = p.getBlocks().find(b => b.phase === 'settled');
+  assert.ok(settled);
+  assert.ok(before.localPersonalBestM > 0);
+  assert.equal(p.applyImpulseToBlocks([settled.id], { xWorldPxPerSec: 1000, yWorldPxPerSec: -100 }).ok, true);
+  for (let i = 0; i < 20 && game.getView().state !== 'rebuilding'; i++) game.tick(1000 / 60);
+  assert.equal(game.getView().state, 'rebuilding');
+  assert.equal(game.getView().currentHeightM, 0);
+  assert.equal(game.getView().localPersonalBestM, before.localPersonalBestM);
+  assert.equal(game.getView().verifiedPersonalBestM, 9);
+  game.rebuild();
+  for (let i = 0; i < 120; i++) game.tick(1000 / 60);
+  assert.equal(game.getView().state, 'aiming');
+  assert.equal(game.getView().blockCount, 0);
+  assert.equal(game.getView().localPersonalBestM, before.localPersonalBestM);
+  assert.equal(game.getView().verifiedPersonalBestM, 9);
+  assert.ok(Math.abs(game.getCameraViewport().topYWorldPx - (r.config.foundationTopY - game.camera.config.shoulderSpaceWorldPx)) <= game.camera.config.deadZoneWorldPx);
+});
+
+test('Matter landing that exceeds the timeout rebuilds without increasing best', () => {
+  const r = new GameRules({ boardLeftWorldPx: 0, boardRightWorldPx: 300, foundationTopY: 570, settleTimeoutMs: 100 });
+  const p = new MatterPhysicsPort(r);
+  const game = new GameplayEngine({ physics: p, rules: r, seed: 'timeout', rulesetId: 'standard', rulesetVersion: '1.0.0', verifiedPersonalBestM: 9 });
+  game.drop();
+  for (let i = 0; i < 30; i++) game.tick(1000 / 60);
+  assert.equal(game.getView().state, 'rebuilding');
+  assert.equal(game.getLastFailure(), 'SETTLE_TIMEOUT');
+  assert.equal(game.getView().localPersonalBestM, 0);
+  assert.equal(game.getView().verifiedPersonalBestM, 9);
+  game.rebuild();
+  assert.equal(game.getView().state, 'aiming');
+});
+
+test('D2 alone advances Matter at fixed intervals and pause never steps it', () => {
+  const ruleset = rules();
+  const physics = new MatterPhysicsPort(ruleset);
+  const game = new GameplayEngine({ physics, rules: ruleset, seed: 'fixed-tick', rulesetId: 'standard', rulesetVersion: '1.0.0' });
+  const steps: number[] = [];
+  const original = physics.step.bind(physics);
+  physics.step = (ms: number) => { steps.push(ms); original(ms); };
+  game.drop();
+  game.tick(ruleset.config.fixedStepMs / 2);
+  assert.equal(steps.length, 0);
+  game.tick(ruleset.config.fixedStepMs / 2);
+  assert.deepEqual(steps, [ruleset.config.fixedStepMs]);
+  const beforePause = physics.getBlocks();
+  game.pause();
+  game.tick(1000);
+  assert.equal(steps.length, 1);
+  assert.deepEqual(physics.getBlocks(), beforePause);
+  game.resume();
+  game.tick(ruleset.config.fixedStepMs);
+  assert.deepEqual(steps, [ruleset.config.fixedStepMs, ruleset.config.fixedStepMs]);
+});
+
+test('Matter partial collapse retains only stable foundation-connected blocks', () => {
+  const r = new GameRules({ boardLeftWorldPx: 0, boardRightWorldPx: 400, foundationTopY: 570 });
+  const p = new MatterPhysicsPort(r);
+  for (const [id, x] of [['left', 80], ['right', 320], ['upper', 80]] as const) {
+    assert.equal(p.createAimingBlock(id, 'O', x, 200).ok, true);
+    assert.equal(p.drop(id).ok, true);
+    tick(p, 240);
+  }
+  const game = new GameplayEngine({ physics: p, rules: r, seed: 'partial', rulesetId: 'standard', rulesetVersion: '1.0.0', verifiedPersonalBestM: 20 });
+  game.tick(1000 / 60);
+  assert.equal(game.getView().blockCount, 3);
+  const best = game.getView().localPersonalBestM;
+  assert.equal(p.applyImpulseToBlocks(['upper'], { xWorldPxPerSec: -900, yWorldPxPerSec: -100 }).ok, true);
+  for (let i = 0; i < 180; i++) game.tick(1000 / 60);
+  const view = game.getView();
+  assert.equal(view.state, 'aiming');
+  assert.ok(view.currentHeightM > 0 && view.currentHeightM < best);
+  assert.equal(view.localPersonalBestM, best);
+  assert.equal(view.verifiedPersonalBestM, 20);
+  assert.ok(game.tower.validBlockIds.has('right'));
+  assert.ok(!game.tower.validBlockIds.has('upper'));
+  assert.ok(p.getContactEdges().some(e => [e.a, e.b].includes('foundation') && [e.a, e.b].includes('right')));
+});
+
+test('Matter respects a 400 px board and foundation at both edges', () => {
+  const r = new GameRules({ boardLeftWorldPx: 0, boardRightWorldPx: 400, foundationTopY: 570 });
+  assert.equal(r.config.cellSizeWorldPx, 40);
+  for (const x of [40, 360]) {
+    const p = new MatterPhysicsPort(r);
+    assert.equal(p.createAimingBlock('edge', 'O', x, 250).ok, true);
+    assert.equal(p.moveAimingBlock('edge', x === 40 ? 39 : 361).ok, false);
+    p.drop('edge'); tick(p, 240);
+    const b = p.getBlocks()[0]!;
+    assert.equal(b.phase, 'settled');
+    assert.ok(Math.abs(b.topYWorldPx + 80 - r.config.foundationTopY) < 1);
+    assert.ok(p.getContactEdges().some(e => [e.a, e.b].includes('foundation')));
+  }
+});
+
+test('Matter uses the default three-second timeout without awarding a best', () => {
+  const r = new GameRules({ boardLeftWorldPx: 0, boardRightWorldPx: 400, foundationTopY: 570 });
+  const p = new MatterPhysicsPort(r);
+  p.setGravityMultiplier(0.001);
+  const game = new GameplayEngine({ physics: p, rules: r, seed: 'timeout-three', rulesetId: 'standard', rulesetVersion: '1.0.0', verifiedPersonalBestM: 9 });
+  game.drop();
+  for (let i = 0; i < 179; i++) game.tick(1000 / 60);
+  assert.notEqual(game.getView().state, 'rebuilding');
+  for (let i = 0; i < 3; i++) game.tick(1000 / 60);
+  assert.equal(game.getView().state, 'rebuilding');
+  assert.equal(game.getLastFailure(), 'SETTLE_TIMEOUT');
+  assert.equal(game.getView().localPersonalBestM, 0);
+  assert.equal(game.getView().verifiedPersonalBestM, 9);
+});
+
+test('Matter ejects a falling block and gameplay exposes its exit animation', () => {
+  const r = new GameRules({ boardLeftWorldPx: 0, boardRightWorldPx: 400, foundationTopY: 570 });
+  const p = new MatterPhysicsPort(r);
+  const game = new GameplayEngine({ physics: p, rules: r, seed: 'ejection', rulesetId: 'standard', rulesetVersion: '1.0.0' });
+  const id = game.getView().activeBlock!.id;
+  game.drop();
+  assert.equal(p.applyImpulseToBlocks([id], { xWorldPxPerSec: 1500, yWorldPxPerSec: -100 }).ok, true);
+  for (let i = 0; i < 120 && game.getLastFailure() === null; i++) game.tick(1000 / 60);
+  assert.equal(game.getLastFailure(), 'OUT_OF_BOUNDS');
+  assert.equal(game.getView().state, 'rebuilding');
+  assert.equal(game.getDepartingBlocks()[0]?.id, id);
+  assert.ok(!p.getBlocks().some(block => block.id === id));
+  for (let i = 0; i < 31; i++) game.tick(1000 / 60);
+  assert.equal(game.getDepartingBlocks().length, 0);
+});

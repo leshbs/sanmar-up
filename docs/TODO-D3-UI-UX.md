@@ -1,12 +1,12 @@
 # To-do D3 — UI/UX dan Mobile Experience
 
-**Baseline:** checkout `d07ea3c`, 11 Desember 2026. Lihat [daftar lintas tim](TODO-SISA-D1-D5.md) untuk dependensi dan gerbang integrasi. Kotak menandai pekerjaan yang masih harus dibuktikan, bukan klaim keadaan branch/PR lain.
+**Baseline:** checkout `f6b3a6c`, 11 Desember 2026. Lihat [daftar lintas tim](TODO-SISA-D1-D5.md) untuk dependensi dan gerbang integrasi. Kotak menandai pekerjaan yang masih harus dibuktikan, bukan klaim keadaan branch/PR lain.
 
-**Sudah ada di checkout:** Vite/Phaser, scene dan HUD, kontrol tombol/keyboard, pause/rebuild, best lokal, aset visual, UI akun/leaderboard dan preview snapshot, serta shell PWA. Gameplay memakai D2 dengan `FakePhysicsPort`; layar kompetitif memakai mock. Visual belum diverifikasi langsung pada browser/perangkat dalam sesi integrasi aset.
+**Sudah ada di checkout:** Vite/Phaser, scene dan HUD, kontrol tombol/keyboard, pause/rebuild, best lokal, aset visual, UI akun/leaderboard dan preview snapshot, serta shell PWA. Gameplay memakai D2 dan `MatterPhysicsPort`; adapter API kompetitif dan `SocketClient` sudah ada, sedangkan layar kompetitif masih memakai mock. Visual belum diverifikasi langsung pada browser/perangkat dalam sesi integrasi aset.
 
 ## P0 — permainan lokal
 
-- [ ] Integrasikan adapter fisika D1 lewat facade D2; uji tujuh bentuk, posisi/rotasi sprite terhadap collider, batas board dan foundation. **Dependensi:** D1/D2; selesai bila sesi lokal lengkap terbukti di perangkat.
+- [ ] Uji tujuh bentuk dan posisi/rotasi sprite terhadap collider, batas board dan foundation pada fisika Matter yang sudah terhubung. **Review:** D1/D2; selesai bila sesi lokal lengkap terbukti di perangkat.
 - [ ] Uji kontrol sentuh, keyboard/mouse, input ganda, penolakan, pause/resume, collapse/rebuild dan best lokal; perbaiki masalah yang ditemukan. Sertakan browser, viewport dan screenshot/rekaman.
 - [ ] Periksa layout portrait ponsel kecil, tablet dan desktop; kontras, ukuran sentuh, fokus keyboard, reduced motion, feedback dan keterbacaan. Ukur performa dan sepakati target dengan tim.
 - [ ] Lengkapi feedback visual/audio dan pengaturan sesuai hasil playtest; audio saat ini hanya nada sintetis dan toggle.
@@ -18,9 +18,9 @@
 
 ## P2 — kompetitif
 
-- [ ] Bersama D4/D5 perluas `ApiClient`/adapter yang disepakati dan mock yang sesuai; buat UI target → quiz empat pilihan → hasil → challenge → inbox/ack, termasuk expiry, retry dan error. Jawaban ditentukan server.
+- [ ] Bersama D4/D5 gunakan method `ApiClient` yang sudah ada untuk UI target → quiz empat pilihan → hasil → challenge → inbox/ack, termasuk expiry, retry dan error; pastikan mock sesuai interface. Jawaban ditentukan server.
 - [ ] Ganti contoh mock inventory, power-up, event, reward dan notifikasi dengan data server; tampilkan state kosong, loading, error, cooldown dan unavailable. Efek hanya diterapkan melalui gameplay setelah diotorisasi server.
-- [ ] Integrasikan `SocketClient` bersama D5: tiket, reconnect/backoff, deduplikasi event dan pengambilan ulang HTTP; uji pengguna offline, pesan terlewat/duplikat dan pemulihan. Backend websocket sudah ada; client belum.
+- [ ] Sambungkan `SocketClient` yang sudah ada ke UI bersama D5; pastikan reconnect/backoff berjitter dan pengambilan ulang HTTP. Uji pengguna offline, pesan terlewat/duplikat dan pemulihan.
 
 ## PWA dan aset
 

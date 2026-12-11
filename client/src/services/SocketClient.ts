@@ -80,7 +80,8 @@ export class SocketClient {
 
   private retry(generation: number): void {
     if (generation !== this.generation || this.timer !== null) return;
-    const delay = Math.min(30_000, 1_000 * 2 ** Math.min(this.failures++, 5));
+    const ceiling = Math.min(30_000, 1_000 * 2 ** Math.min(this.failures++, 5));
+    const delay = Math.floor(ceiling * (0.5 + Math.random() * 0.5));
     this.timer = setTimeout(() => {
       this.timer = null;
       void this.connect(generation);

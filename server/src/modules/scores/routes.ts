@@ -26,7 +26,7 @@ function basicVerification(
   if (heightM > session.config.maxHeightM) return 'HEIGHT_ABOVE_LIMIT';
   if (lastActionSeq > session.acceptedThroughSeq) return 'ACTION_SEQ_AHEAD';
   const plausibleMax =
-    session.acceptedThroughSeq * session.config.score.maxHeightMPerAcceptedAction;
+    lastActionSeq * session.config.score.maxHeightMPerAcceptedAction;
   if (heightM > plausibleMax) return 'HEIGHT_GROWTH_IMPLAUSIBLE';
   return null;
 }

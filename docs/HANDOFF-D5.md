@@ -58,9 +58,20 @@ close codes: 4400 pesan bukan auth, 4401 ticket tidak valid/kedaluwarsa/sudah di
              4408 tidak ada auth dalam 5 detik
 ```
 
-Spesifikasi lengkap: [`docs/api/openapi.yaml`](api/openapi.yaml) (tag `quiz`,
-`challenges`, `realtime`). Power-up/event/reward belum didokumentasikan di
-OpenAPI — lihat tabel di atas.
+Spesifikasi HTTP: [`docs/api/openapi.yaml`](api/openapi.yaml), termasuk
+power-up, event dan reward. Fixture inventory, detail event dan claim tersedia
+di `shared/fixtures/` dan dibandingkan dengan respons backend dalam tes.
+
+### Deployment realtime lebih dari satu proses
+
+Ticket dan daftar socket masih berada di memori proses. Tanpa routing yang
+menempelkan mint ticket, upgrade socket, dan penerbit event ke proses yang sama,
+autentikasi dapat gagal atau notifikasi hilang. Sticky session saja tidak
+menjamin event yang diterbitkan proses lain mencapai socket penerima. Sebelum
+deployment multiproses gunakan penyimpanan ticket bersama dengan konsumsi
+atomik dan transport pub/sub antarproses; tetap refetch state HTTP saat reconnect
+karena notifikasi bersifat at-most-once. Batasi akses pub/sub dan jangan log
+ticket. Saat ini implementasi tersebut belum tersedia dan belum diuji.
 
 ## Alur kompetitif
 

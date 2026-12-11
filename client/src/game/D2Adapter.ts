@@ -3,19 +3,20 @@ import { MatterPhysicsPort } from './MatterPhysicsPort.js';
 import { GameRules } from './rules/GameRules.js';
 import { CameraManager } from './camera/CameraManager.js';
 import type { GameplayPort, Result, View } from './GameplayPort.js';
+import { BOARD_WIDTH_WORLD_PX, VIEWPORT_HEIGHT_WORLD_PX } from './board.js';
 
 export class D2Adapter implements GameplayPort {
- private rules = new GameRules({boardLeftWorldPx:0,boardRightWorldPx:300,foundationTopY:570});
+ private rules = new GameRules({boardLeftWorldPx:0,boardRightWorldPx:BOARD_WIDTH_WORLD_PX,foundationTopY:570});
  private physics = new MatterPhysicsPort(this.rules);
  private engine:GameplayEngine;
  private frame=0; private previous=0; private best=0;
  constructor(){
   try {const n=Number(localStorage.getItem('sanmar-local-best'));if(Number.isFinite(n)&&n>0)this.best=n;} catch { /* optional */ }
-  const camera=new CameraManager(this.rules,{viewportWidthWorldPx:300,viewportHeightWorldPx:600,shoulderSpaceWorldPx:480});
+  const camera=new CameraManager(this.rules,{viewportWidthWorldPx:BOARD_WIDTH_WORLD_PX,viewportHeightWorldPx:VIEWPORT_HEIGHT_WORLD_PX,shoulderSpaceWorldPx:480});
   this.engine=new GameplayEngine({physics:this.physics,rules:this.rules,camera,seed:crypto.randomUUID(),rulesetId:'standard',rulesetVersion:'1.0.0',localPersonalBestM:this.best});
   const loop=(now:number)=>{if(this.previous)this.engine.tick(Math.min(now-this.previous,100));this.previous=now;this.frame=requestAnimationFrame(loop);};this.frame=requestAnimationFrame(loop);
  }
- getView():View {const v=this.engine.getView();const top=this.engine.getCameraViewport().topYWorldPx;return {...v,blocks:this.engine.getRenderBlocks().filter(b=>b.id!==v.activeBlock?.id && b.phase!=='removed'),camera:{topWorldPx:top,widthWorldPx:300,heightWorldPx:600},cellSizeWorldPx:this.rules.config.cellSizeWorldPx,foundationTopY:this.rules.config.foundationTopY};}
+ getView():View {const v=this.engine.getView();const top=this.engine.getCameraViewport().topYWorldPx;return {...v,blocks:[...this.engine.getRenderBlocks().filter(b=>b.id!==v.activeBlock?.id && b.phase!=='removed'),...this.engine.getDepartingBlocks()],camera:{topWorldPx:top,widthWorldPx:BOARD_WIDTH_WORLD_PX,heightWorldPx:VIEWPORT_HEIGHT_WORLD_PX},cellSizeWorldPx:this.rules.config.cellSizeWorldPx,foundationTopY:this.rules.config.foundationTopY,failure:this.engine.getLastFailure()};}
  subscribe(fn:(view:View)=>void){return this.engine.subscribe(()=>{const v=this.getView();if(v.localPersonalBestM>this.best){this.best=v.localPersonalBestM;try{localStorage.setItem('sanmar-local-best',String(this.best));}catch{/* optional */}}fn(v);});}
  moveTo(x:number){return this.engine.moveTo(x);} rotate(){return this.engine.rotate();} drop(){return this.engine.drop();}
  pause():Result{if(!['aiming','falling','settling'].includes(this.engine.getView().state))return {ok:false,reason:'INVALID_STATE'};this.engine.pause();return {ok:true};}

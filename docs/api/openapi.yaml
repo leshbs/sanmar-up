@@ -5,12 +5,19 @@ info:
   description: |
     Backend contract: accounts, sessions, scores, leaderboard and tower
     snapshots (Developer 4) plus quiz attempts, challenges and the realtime
-    socket ticket (Developer 5). Power-ups, events and rewards are owned by D5
-    and are intentionally not part of this document yet.
+    socket ticket, power-ups, events and rewards (Developer 5).
 
     All responses use the envelope `{ data, meta }` or `{ error, meta }` with
     `meta.apiVersion = 1`. Authentication is `Authorization: Bearer <accessToken>`;
     the refresh token lives in the HttpOnly `sanmar_rt` cookie.
+
+    Current implementation only: active-session metadata and tower snapshots
+    are not recovery checkpoints. Session creation returns a server seed, but
+    the local gameplay client does not currently use it or submit its input log.
+    `verified` currently means basic plausibility checks, not replay validation.
+    Server replay, crash recovery, and replay-verified competitive scores are
+    agreed targets, not capabilities of this API today. See
+    docs/RENCANA-INTEGRASI-DAN-PENGUKURAN.md before changing the contract.
 servers:
   - url: http://localhost:3000
 tags:
@@ -23,6 +30,9 @@ tags:
   - name: quiz
   - name: challenges
   - name: realtime
+  - name: powerups
+  - name: events
+  - name: rewards
 paths:
   /api/health:
     get:
@@ -744,6 +754,87 @@ paths:
                   meta: { $ref: '#/components/schemas/ApiMeta' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
 
+  /api/powerups:
+    get:
+      tags: [powerups]
+      summary: List the public power-up catalog
+      security: []
+      responses:
+        '200': { $ref: '#/components/responses/PowerUpList' }
+
+  /api/powerups/{id}:
+    get:
+      tags: [powerups]
+      summary: Get a public power-up
+      security: []
+      parameters: [{ $ref: '#/components/parameters/ResourceId' }]
+      responses:
+        '200': { $ref: '#/components/responses/PowerUp' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/powerups/me/inventory:
+    get:
+      tags: [powerups]
+      summary: Get the player's remaining uses and active power-up
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/PowerUpInventory' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /api/powerups/{id}/activate:
+    post:
+      tags: [powerups]
+      summary: Activate a power-up
+      description: Active effects and cooldown return 409; an exhausted rolling quota returns 429. This endpoint does not support idempotency keys.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ResourceId' }]
+      responses:
+        '201': { $ref: '#/components/responses/PowerUpActivation' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/events:
+    get:
+      tags: [events]
+      summary: List upcoming and active events
+      security: []
+      responses:
+        '200': { $ref: '#/components/responses/EventList' }
+
+  /api/events/{id}:
+    get:
+      tags: [events]
+      summary: Get an event by ID or slug
+      security: []
+      parameters: [{ $ref: '#/components/parameters/ResourceId' }]
+      responses:
+        '200': { $ref: '#/components/responses/GameEvent' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/rewards:
+    get:
+      tags: [rewards]
+      summary: List the player's rewards for upcoming and active events
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/RewardList' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /api/rewards/{id}/claim:
+    post:
+      tags: [rewards]
+      summary: Claim an eligible reward
+      description: Repeated claims do not create another claim. A power-up reward is reported but does not currently increase inventory.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ResourceId' }]
+      responses:
+        '200': { $ref: '#/components/responses/RewardClaim' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -752,6 +843,11 @@ components:
       bearerFormat: JWT
 
   parameters:
+    ResourceId:
+      in: path
+      name: id
+      required: true
+      schema: { type: string, minLength: 1 }
     SessionId:
       in: path
       name: id
@@ -783,6 +879,105 @@ components:
       schema: { type: string }
 
   schemas:
+    PowerUp:
+      type: object
+      required: [powerUpId, kind, name, description, category, durationMs, cooldownMs, usageLimit]
+      properties:
+        powerUpId: { type: string }
+        kind: { $ref: '#/components/schemas/PowerUpKind' }
+        name: { type: string }
+        description: { type: string }
+        category: { type: string, enum: [defensive, assistance, event] }
+        durationMs: { type: integer }
+        cooldownMs: { type: integer }
+        usageLimit: { type: integer }
+    PowerUpKind:
+      type: string
+      enum: [shield, stabilizer, anchor, magnet, slow_motion, preview, special_block, gravity_modifier, precision_drop]
+    InventoryItem:
+      type: object
+      required: [powerUpId, kind, quantity, usesRemaining, cooldownEndsAt]
+      properties:
+        powerUpId: { type: string }
+        kind: { $ref: '#/components/schemas/PowerUpKind' }
+        quantity: { type: integer }
+        usesRemaining: { type: integer }
+        cooldownEndsAt: { type: string, format: date-time, nullable: true }
+    ActivePowerUp:
+      type: object
+      required: [activationId, powerUpId, kind, startedAt, expiresAt]
+      properties:
+        activationId: { type: string }
+        powerUpId: { type: string }
+        kind: { $ref: '#/components/schemas/PowerUpKind' }
+        startedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+    PowerUpInventory:
+      type: object
+      required: [items, active]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/InventoryItem' } }
+        active:
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/ActivePowerUp' }]
+    PowerUpActivation:
+      type: object
+      required: [activationId, powerUp, startedAt, expiresAt, inventory]
+      properties:
+        activationId: { type: string }
+        powerUp: { $ref: '#/components/schemas/PowerUp' }
+        startedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        inventory: { $ref: '#/components/schemas/InventoryItem' }
+    Reward:
+      type: object
+      required: [rewardId, kind, status, powerUpKind, amount, claimableAt, claimedAt]
+      properties:
+        rewardId: { type: string }
+        kind: { type: string, enum: [powerup, cosmetic, badge] }
+        status: { type: string, enum: [locked, claimable, claimed] }
+        powerUpKind:
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/PowerUpKind' }]
+        amount: { type: integer, nullable: true }
+        claimableAt: { type: string, format: date-time, nullable: true }
+        claimedAt: { type: string, format: date-time, nullable: true }
+    GameEvent:
+      type: object
+      required: [eventId, slug, title, kind, rulesetId, startsAt, endsAt, modifiers, rewards, state]
+      properties:
+        eventId: { type: string }
+        slug: { type: string }
+        title: { type: string }
+        kind: { type: string, enum: [cosmetic, gameplay, competitive] }
+        rulesetId: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        state: { type: string, enum: [upcoming, active, ended] }
+        modifiers:
+          type: array
+          items:
+            type: object
+            required: [modifierId, kind, magnitude]
+            properties:
+              modifierId: { type: string }
+              kind: { type: string, enum: [gravity, block_distribution, special_block, duration] }
+              magnitude: { type: number }
+        rewards: { type: array, items: { $ref: '#/components/schemas/Reward' } }
+    RewardClaim:
+      type: object
+      required: [reward, powerUp]
+      properties:
+        reward: { $ref: '#/components/schemas/Reward' }
+        powerUp:
+          type: object
+          nullable: true
+          required: [kind, amount]
+          properties:
+            kind:
+              nullable: true
+              allOf: [{ $ref: '#/components/schemas/PowerUpKind' }]
+            amount: { type: integer }
     ApiMeta:
       type: object
       required: [requestId, apiVersion]
@@ -1112,6 +1307,94 @@ components:
         nextCursor: { type: string, nullable: true }
 
   responses:
+    PowerUpList:
+      description: Successful response.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, meta]
+            properties:
+              data: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/PowerUp' } } } }
+              meta: { $ref: '#/components/schemas/ApiMeta' }
+
+    PowerUp:
+      description: Successful response.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, meta]
+            properties:
+              data: { $ref: '#/components/schemas/PowerUp' }
+              meta: { $ref: '#/components/schemas/ApiMeta' }
+
+    PowerUpInventory:
+      description: Successful response.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, meta]
+            properties:
+              data: { $ref: '#/components/schemas/PowerUpInventory' }
+              meta: { $ref: '#/components/schemas/ApiMeta' }
+
+    PowerUpActivation:
+      description: Successful response.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, meta]
+            properties:
+              data: { $ref: '#/components/schemas/PowerUpActivation' }
+              meta: { $ref: '#/components/schemas/ApiMeta' }
+
+    EventList:
+      description: Successful response.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, meta]
+            properties:
+              data: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/GameEvent' } } } }
+              meta: { $ref: '#/components/schemas/ApiMeta' }
+
+    GameEvent:
+      description: Successful response.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, meta]
+            properties:
+              data: { $ref: '#/components/schemas/GameEvent' }
+              meta: { $ref: '#/components/schemas/ApiMeta' }
+
+    RewardList:
+      description: Successful response.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, meta]
+            properties:
+              data: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/Reward' } } } }
+              meta: { $ref: '#/components/schemas/ApiMeta' }
+
+    RewardClaim:
+      description: Successful response.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, meta]
+            properties:
+              data: { $ref: '#/components/schemas/RewardClaim' }
+              meta: { $ref: '#/components/schemas/ApiMeta' }
+
     Validation:
       description: Request validation failed.
       content:
