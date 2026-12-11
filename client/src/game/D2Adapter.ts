@@ -2,7 +2,8 @@ import { GameplayEngine } from './GameplayEngine.js';
 import { FakePhysicsPort } from './testing/FakePhysicsPort.js';
 import { GameRules } from './rules/GameRules.js';
 import { CameraManager } from './camera/CameraManager.js';
-import type { GameplayPort, Result, View } from './GameplayPort.js';
+import type { ChallengeEffect, EffectOutcome, GameplayPort, Result, View } from './GameplayPort.js';
+import { applyEffectInput, challengeEffectInput, powerUpEffectInput, type PowerUpActivationInput } from './effects.js';
 
 export class D2Adapter implements GameplayPort {
  private rules = new GameRules({boardLeftWorldPx:0,boardRightWorldPx:300,foundationTopY:570});
@@ -20,6 +21,9 @@ export class D2Adapter implements GameplayPort {
  moveTo(x:number){return this.engine.moveTo(x);} rotate(){return this.engine.rotate();} drop(){return this.engine.drop();}
  pause():Result{if(!['aiming','falling','settling'].includes(this.engine.getView().state))return {ok:false,reason:'INVALID_STATE'};this.engine.pause();return {ok:true};}
  resume():Result{if(this.engine.getView().state!=='paused')return {ok:false,reason:'INVALID_STATE'};this.engine.resume();return {ok:true};}
+ applyEffect(effect:ChallengeEffect):EffectOutcome{const input=challengeEffectInput({effectId:effect.effectId,kind:effect.kind as ChallengeEffect['kind'] as never,magnitude:effect.magnitude,durationMs:effect.durationMs,startsAt:effect.startsAt??null,expiresAt:effect.expiresAt});return input?applyEffectInput(e=>this.engine.applyAuthorizedEffect(e),input):'IGNORED';}
+ supportsEffect(kind:string){return this.engine.supportsEffectKind(kind);}
+ activatePowerUp(activation:PowerUpActivationInput):EffectOutcome{return applyEffectInput(e=>this.engine.applyAuthorizedEffect(e),powerUpEffectInput(activation));}
  rebuild():Result{if(this.engine.getView().state!=='rebuilding')return {ok:false,reason:'INVALID_STATE'};this.engine.rebuild();return {ok:true};}
  dispose(){cancelAnimationFrame(this.frame);this.engine.resetSession();}
 }

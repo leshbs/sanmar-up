@@ -6,9 +6,8 @@ snapshot tower, database, dan kontrak `ApiClient`.
 
 Game: **SANMAR UP! / TOWER UP!** — stacking puzzle berbasis fisika, kompetisi
 tinggi tower, quiz-slingshot, dan power-up. Backend ini memiliki domain
-**core + leaderboard** (D4) serta **quiz + challenge** (D5). Power-up, event,
-reward, dan transport WebSocket milik D5 belum diimplementasikan; lihat
-[`docs/HANDOFF-D5.md`](docs/HANDOFF-D5.md).
+**core + leaderboard** (D4) serta **quiz, challenge, power-up, event, reward,
+dan transport WebSocket** (D5); lihat [`docs/HANDOFF-D5.md`](docs/HANDOFF-D5.md).
 
 > **Agent/developer berikutnya:** baca [`AGENTS.md`](AGENTS.md) dan
 > [`docs/HANDOFF-D4.md`](docs/HANDOFF-D4.md) dulu. Dokumen itu merangkum status,
@@ -28,9 +27,10 @@ reward, dan transport WebSocket milik D5 belum diimplementasikan; lihat
 | Idempotency-Key + replay response | ✅ (lihat batasan) |
 | PostgreSQL + Prisma schema, migration, seed, adapter | ✅ siap; tes DB opsional |
 | Redis | ⏳ belum dipakai runtime (schema siap) |
-| Quiz + challenge (D5): attempt server-side, token sekali pakai, inbox, ack | ✅ ✅ (in-memory, tanpa WebSocket) |
-| Power-up, event, reward, realtime/WebSocket (D5) | ⏳ belum — lihat [`docs/HANDOFF-D5.md`](docs/HANDOFF-D5.md) |
-| Tes otomatis | ✅ 50 tes lulus (in-memory + fake clock) |
+| Quiz + challenge (D5): attempt server-side, token sekali pakai, inbox, ack | ✅ |
+| Power-up, event, reward, realtime/WebSocket (D5) | ✅ (power-up & reward masih in-memory) |
+| Klien D5: `ApiClient` lengkap, `SocketClient`, efek ke gameplay D2 | ✅ |
+| Tes otomatis | ✅ 71 tes backend + 78 tes klien (+ tes online) |
 | DB/migration test | ⏳ butuh `DATABASE_URL` (test disiapkan) |
 | OpenAPI + dokumentasi + fixtures | ✅ |
 
@@ -105,6 +105,13 @@ HTTP lokal di port acak):
 - event & reward (D5): status reward (`locked`/`claimable`/`claimed`) dihitung
   saat dibaca, klaim idempoten, klaim per pemain, event yang sudah berakhir hilang
   dari katalog publik.
+
+Tes klien (`npm test -w @sanmar/client`, 78 tes) mencakup efek challenge dan
+power-up ke engine D2 (`test/effects-integration.test.ts`) serta handshake
+socket, dedupe `eventId`, reconnect, dan close code (`test/socket-client.test.ts`).
+`npm run test:online -w @sanmar/client` menguji jalur klien sungguhan ke server
+`buildApp`: auth, retry idempotency, skor, leaderboard, quiz, challenge
+create/ack, aktivasi power-up, event/reward, dan satu handshake WebSocket nyata.
 
 Tes integrasi PostgreSQL (opsional, butuh DB; otomatis *skip* kalau
 `DATABASE_URL` tidak di-set):
@@ -217,10 +224,12 @@ scripts/             smoke test PowerShell
 5. **Satu sesi aktif per pemain** adalah usulan awal kontrak; sesi harus
    di-finish/expire sebelum membuat sesi baru.
 6. **Snapshot bukan bukti skor.** Snapshot hanya untuk tampilan active chunk.
-7. **D5 baru sebagian**: quiz + challenge sudah ada, tetapi power-up, event,
-   reward, realtime ticket, dan WebSocket belum. Batas kuota quiz/challenge
-   masih cek-then-write di memori; adapter Prisma yang atomik belum dibuat.
-   Lihat [`docs/HANDOFF-D5.md`](docs/HANDOFF-D5.md).
+7. **D5 sebagian besar selesai**, tetapi: (a) event **gameplay** belum ada karena
+   butuh ruleset + leaderboard sendiri (PRD 11.3, menunggu D2 + D4); (b)
+   `PowerUpStore`/`RewardStore` masih in-memory, belum ada tabel Prisma; (c)
+   tanggal event di katalog masih placeholder; (d) efek `magnet`,
+   `special_block`, `precision_drop` belum dipetakan ke gameplay D2. Lihat
+   [`docs/HANDOFF-D5.md`](docs/HANDOFF-D5.md).
 8. **Tes DB/migrasi belum dijalankan di lingkungan ini** karena tidak ada
    PostgreSQL/Docker; jalankan `npm run test:integration` setelah DB tersedia.
 9. **`rulesetId=standard` v1.0.0** adalah satu-satunya ruleset terdaftar. Ruleset
@@ -249,4 +258,4 @@ Jalankan server (`npm run dev -w @sanmar/server`) dan client (`npm run dev -w @s
 
 ### Contoh kompetitif dan PWA
 
-Menu **Contoh fitur kompetitif** berisi data dummy yang tidak terhubung ke akun atau efek gameplay. Untuk menguji shell offline, jalankan `npm run build` lalu `npm run preview -w @sanmar/client`; server API tetap dijalankan terpisah jika dibutuhkan. Worker hanya aktif pada build dan tidak menyimpan data API. Strategi sementara, cara uji, dan batasan tercatat di [status P2/PWA](docs/STATUS-P2-PWA-D3.md).
+Menu **Contoh fitur kompetitif** berisi data dummy yang tidak terhubung ke akun atau efek gameplay (jalur nyata lewat `HttpApiClient` dan `SocketClient`). Untuk menguji shell offline, jalankan `npm run build` lalu `npm run preview -w @sanmar/client`; server API tetap dijalankan terpisah jika dibutuhkan. Worker hanya aktif pada build dan tidak menyimpan data API. Strategi sementara, cara uji, dan batasan tercatat di [status P2/PWA](docs/STATUS-P2-PWA-D3.md).

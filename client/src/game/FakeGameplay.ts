@@ -1,4 +1,5 @@
-import { SHAPES, type Block, type BlockType, type GameplayPort, type Result, type View } from './GameplayPort.js';
+import { SHAPES, type Block, type BlockType, type ChallengeEffect, type EffectOutcome, type GameplayPort, type Result, type View } from './GameplayPort.js';
+const supported = ['knockback','wobble','gravity','stability','shield','stabilizer','anchor','slow_motion','preview'];
 const types: BlockType[] = ['T','L','O','I','S','J','Z'];
 const success: Result = {ok:true};
 const reject = (reason: 'INVALID_STATE' | 'OUT_OF_BOUNDS' | 'OVERLAP'): Result => ({ok:false,reason});
@@ -23,6 +24,8 @@ export class FakeGameplay implements GameplayPort {
  private emit() { const snapshot=this.getView(); this.listeners.forEach(fn=>fn(snapshot)); }
  getView(): View { return structuredClone(this.view); }
  subscribe(fn:(v:View)=>void) { this.listeners.add(fn); fn(this.getView()); return ()=>{this.listeners.delete(fn)}; }
+ applyEffect(effect:ChallengeEffect):EffectOutcome { if(effect.expiresAt===null)return 'IGNORED'; if(Date.parse(effect.expiresAt)<=Date.now())return 'EXPIRED'; if(!supported.includes(effect.kind))return 'UNSUPPORTED'; this.emit(); return 'APPLIED'; }
+ supportsEffect(kind:string) { return supported.includes(kind); }
  moveTo(x:number):Result { const b=this.view.activeBlock; if(this.view.state!=='aiming'||!b)return reject('INVALID_STATE'); const e=extents(b); if(!Number.isFinite(x)||x+e.left<0||x+e.right>width)return reject('OUT_OF_BOUNDS'); b.xWorldPx=x; this.emit(); return success; }
  rotate():Result { const b=this.view.activeBlock; if(this.view.state!=='aiming'||!b)return reject('INVALID_STATE'); const candidate={...b,rotationDeg:(b.rotationDeg+90)%360}, e=extents(candidate); if(candidate.xWorldPx+e.left<0||candidate.xWorldPx+e.right>width)return reject('OUT_OF_BOUNDS'); if(candidate.yWorldPx+e.bottom>this.top())return reject('OVERLAP'); b.rotationDeg=candidate.rotationDeg; this.emit(); return success; }
  drop():Result { if(this.view.state!=='aiming')return reject('INVALID_STATE'); this.view.state='falling'; this.emit(); return success; }
