@@ -1,0 +1,914 @@
+/**
+ * D2 gameplay facade.
+ *
+ * Owns the gameplay state machine and consumes D1's `PhysicsPort`. It never
+ * touches Matter.js directly, never submits scores, and never decides server
+ * verification. D3 talks to this class through `GameplayPort`.
+ */
+
+import {
+  CHALLENGE_EFFECT_KINDS,
+  isPhysicsModifierPort,
+  type AuthorizedEffect,
+  type EffectResult,
+  type GameplayPort,
+  type GameplayState,
+  type PhysicsBlock,
+  type PhysicsFailureReason,
+  type PhysicsPort,
+  type PhysicsResult,
+  type TowerSnapshotInput,
+  type TowerView,
+} from '@sanmar/shared';
+import { Tower, type TowerUpdate } from './entities/Tower.js';
+import {
+  GameRules,
+  type GameplayEffectStacking,
+} from './rules/GameRules.js';
+import {
+  BlockGenerator,
+  type BlockGeneratorState,
+} from './systems/BlockGenerator.js';
+import { ChunkManager } from './systems/ChunkManager.js';
+import { ScoreSystem, type ScoreState } from './systems/ScoreSystem.js';
+import {
+  CameraManager,
+  type CameraViewport,
+} from './camera/CameraManager.js';
+
+export type GameplayFailure =
+  | PhysicsFailureReason
+  | 'SETTLE_TIMEOUT'
+  | 'COLLAPSE';
+
+export type ActiveGameplayEffect = {
+  effectId: string;
+  kind: string;
+  magnitude: number;
+  durationMs: number;
+  appliedAtMs: number;
+  expiresAtMs: number;
+};
+
+export type GameplayEffectState = {
+  active: readonly ActiveGameplayEffect[];
+  shieldExpiresAt: string | null;
+  simulationTimeScale: number;
+  gravityMultiplier: number;
+  stabilityMultiplier: number;
+};
+
+export type GameplayEngineOptions = {
+  physics: PhysicsPort;
+  rules?: GameRules;
+  seed: string;
+  rulesetId: string;
+  rulesetVersion: string;
+  generator?: BlockGenerator;
+  localPersonalBestM?: number;
+  verifiedPersonalBestM?: number | null;
+  now?: () => number;
+  camera?: CameraManager;
+  chunkManager?: ChunkManager;
+  maxSpawnAttempts?: number;
+};
+
+type InternalEffect = ActiveGameplayEffect & {
+  cleanup: () => void;
+};
+
+type NonPausedState = Exclude<GameplayState, 'paused'>;
+
+const CHALLENGE_KINDS: ReadonlySet<string> = new Set(CHALLENGE_EFFECT_KINDS);
+
+export class GameplayEngine implements GameplayPort {
+  readonly rules: GameRules;
+  readonly tower: Tower;
+  readonly score: ScoreSystem;
+  readonly chunkManager: ChunkManager;
+  readonly camera: CameraManager;
+  readonly generator: BlockGenerator;
+  readonly rulesetId: string;
+  readonly rulesetVersion: string;
+
+  private readonly physics: PhysicsPort;
+  private readonly now: () => number;
+  private readonly maxSpawnAttempts: number;
+  private readonly listeners = new Set<(view: TowerView) => void>();
+  private readonly activeEffects = new Map<string, InternalEffect>();
+  private readonly seenEffectIds = new Set<string>();
+  private readonly seed: string;
+
+  private stateValue: GameplayState = 'aiming';
+  private resumeState: NonPausedState | null = null;
+  private activeBlockId: string | null = null;
+  private blockSeq = 0;
+  private clientRevisionValue = 1;
+  private accumulatorMs = 0;
+  private settleTimerMs = 0;
+  private dropElapsedMs = 0;
+  private effectSeq = 0;
+  private simulationTimeScaleValue = 1;
+  private gravityMultiplierValue = 1;
+  private stabilityMultiplierValue = 1;
+  private shieldExpiresAtMs: number | null = null;
+  private lastFailureValue: GameplayFailure | null = null;
+
+  constructor(options: GameplayEngineOptions) {
+    this.physics = options.physics;
+    this.rules = options.rules ?? new GameRules();
+    this.seed = options.seed;
+    this.rulesetId = options.rulesetId;
+    this.rulesetVersion = options.rulesetVersion;
+    this.now = options.now ?? (() => Date.now());
+    this.maxSpawnAttempts = Math.max(1, options.maxSpawnAttempts ?? 12);
+    this.generator =
+      options.generator ??
+      new BlockGenerator(options.seed);
+    this.tower = new Tower(this.rules);
+    this.score = new ScoreSystem(this.rules, {
+      localPersonalBestM: options.localPersonalBestM,
+      verifiedPersonalBestM: options.verifiedPersonalBestM,
+      now: this.now,
+    });
+    this.chunkManager = options.chunkManager ?? new ChunkManager(this.rules);
+    this.camera = options.camera ?? new CameraManager(this.rules);
+
+    this.stateValue = 'aiming';
+    if (!this.spawnNextBlock()) {
+      this.stateValue = 'rebuilding';
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* GameplayPort                                                      */
+  /* ---------------------------------------------------------------- */
+
+  getView(): TowerView {
+    this.expireEffects(this.now());
+    const score = this.score.getState();
+    return {
+      state: this.stateValue,
+      currentHeightM: score.currentHeightM,
+      localPersonalBestM: score.localPersonalBestM,
+      verifiedPersonalBestM: score.verifiedPersonalBestM,
+      activeBlock: this.getActiveBlock(),
+      nextBlock: this.generator.peek(),
+      blockCount: this.tower.blockCount,
+      activeChunkIndex: this.chunkManager.getActiveChunkIndex(
+        score.currentHeightM,
+      ),
+    };
+  }
+
+  moveTo(xWorldPx: number): PhysicsResult {
+    if (this.stateValue !== 'aiming' || this.activeBlockId === null) {
+      return fail('INVALID_STATE');
+    }
+    const result = this.physics.moveAimingBlock(
+      this.activeBlockId,
+      xWorldPx,
+    );
+    if (result.ok) this.notify();
+    return result;
+  }
+
+  rotate(): PhysicsResult {
+    if (this.stateValue !== 'aiming' || this.activeBlockId === null) {
+      return fail('INVALID_STATE');
+    }
+    const result = this.physics.rotateClockwise90(this.activeBlockId);
+    if (result.ok) this.notify();
+    return result;
+  }
+
+  drop(): PhysicsResult {
+    if (this.stateValue !== 'aiming' || this.activeBlockId === null) {
+      return fail('INVALID_STATE');
+    }
+    const result = this.physics.drop(this.activeBlockId);
+    if (!result.ok) return result;
+
+    this.stateValue = 'falling';
+    this.dropElapsedMs = 0;
+    this.settleTimerMs = 0;
+    this.lastFailureValue = null;
+    this.notify();
+    return result;
+  }
+
+  pause(): void {
+    if (this.stateValue === 'paused') return;
+    this.resumeState = this.stateValue;
+    this.stateValue = 'paused';
+    this.notify();
+  }
+
+  resume(): void {
+    if (this.stateValue !== 'paused') return;
+    this.stateValue = this.resumeState ?? 'aiming';
+    this.resumeState = null;
+    this.notify();
+  }
+
+  rebuild(): void {
+    if (this.stateValue === 'paused') {
+      this.stateValue = this.resumeState ?? 'rebuilding';
+      this.resumeState = null;
+    }
+
+    const toRemove = new Set<string>(this.tower.detachedBlockIds);
+    if (this.activeBlockId !== null) toRemove.add(this.activeBlockId);
+    if (toRemove.size > 0) this.physics.removeBlocks([...toRemove]);
+
+    this.activeBlockId = null;
+    this.settleTimerMs = 0;
+    this.dropElapsedMs = 0;
+
+    if (!this.tower.hasValidStructure) {
+      this.physics.reset();
+      this.tower.resetStructure();
+      this.score.setCurrentHeight(0);
+      this.clientRevisionValue += 1;
+    }
+
+    this.stateValue = 'aiming';
+    if (!this.spawnNextBlock()) this.stateValue = 'rebuilding';
+    this.notify();
+  }
+
+  getSnapshotInput(): TowerSnapshotInput {
+    return this.tower.buildSnapshotInput(
+      this.chunkManager,
+      this.rulesetId,
+      this.rulesetVersion,
+      this.clientRevisionValue,
+    );
+  }
+
+  applyAuthorizedEffect(effect: AuthorizedEffect): EffectResult {
+    const now = this.now();
+    this.expireEffects(now);
+
+    const expiresAtMs = Date.parse(effect.expiresAt);
+    if (!Number.isFinite(expiresAtMs) || expiresAtMs <= now) {
+      return 'EXPIRED';
+    }
+    if (this.seenEffectIds.has(effect.effectId)) {
+      return 'ALREADY_APPLIED';
+    }
+
+    const kind = effect.kind;
+    if (
+      this.shieldExpiresAtMs !== null &&
+      now < this.shieldExpiresAtMs &&
+      CHALLENGE_KINDS.has(kind)
+    ) {
+      this.shieldExpiresAtMs = null;
+      this.seenEffectIds.add(effect.effectId);
+      this.notify();
+      return 'ALREADY_APPLIED';
+    }
+
+    const magnitude = this.rules.clampMagnitude(readMagnitude(effect, 1));
+    const requestedDuration = Math.max(1, effect.durationMs);
+    const durationMs = Math.max(
+      1,
+      Math.min(
+        this.rules.clampEffectDuration(requestedDuration),
+        expiresAtMs - now,
+      ),
+    );
+    const effectiveExpiresAtMs = Math.min(expiresAtMs, now + durationMs);
+
+    const stacking = this.rules.config.effect.stacking;
+    const family = effectFamily(kind);
+    const sameKind = [...this.activeEffects.values()]
+      .filter((active) => effectFamily(active.kind) === family)
+      .sort((a, b) => a.appliedAtMs - b.appliedAtMs);
+
+    if (sameKind.length > 0) {
+      if (stacking === 'ignore') return 'ALREADY_APPLIED';
+      if (stacking === 'replace') {
+        for (const active of sameKind) this.removeEffect(active.effectId);
+      } else if (
+        sameKind.length >= this.rules.config.effect.maxActivePerKind
+      ) {
+        const oldest = sameKind[0];
+        if (oldest) this.removeEffect(oldest.effectId);
+      }
+    }
+
+    while (
+      this.activeEffects.size >= this.rules.config.effect.maxActiveEffects
+    ) {
+      const oldest = [...this.activeEffects.values()].sort(
+        (a, b) => a.appliedAtMs - b.appliedAtMs,
+      )[0];
+      if (!oldest) break;
+      this.removeEffect(oldest.effectId);
+    }
+
+    const applied = this.applyEffectKind(
+      kind,
+      magnitude,
+      effectiveExpiresAtMs,
+      effect.parameters,
+    );
+    if (applied.result !== 'APPLIED') return applied.result;
+
+    this.activeEffects.set(effect.effectId, {
+      effectId: effect.effectId,
+      kind,
+      magnitude,
+      durationMs,
+      appliedAtMs: now,
+      expiresAtMs: effectiveExpiresAtMs,
+      cleanup: applied.cleanup,
+    });
+    this.seenEffectIds.add(effect.effectId);
+    this.notify();
+    return 'APPLIED';
+  }
+
+  subscribe(listener: (view: TowerView) => void): () => void {
+    this.listeners.add(listener);
+    listener(this.getView());
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Simulation tick (D2 owns the fixed step; D1 only steps)           */
+  /* ---------------------------------------------------------------- */
+
+  tick(deltaMs: number): void {
+    if (this.stateValue === 'paused' || this.stateValue === 'ready') {
+      this.expireEffects(this.now());
+      return;
+    }
+    if (!Number.isFinite(deltaMs) || deltaMs <= 0) {
+      this.expireEffects(this.now());
+      return;
+    }
+
+    this.accumulatorMs += deltaMs * this.simulationTimeScaleValue;
+    const stepMs = this.rules.config.fixedStepMs;
+    let steps = 0;
+    while (
+      this.accumulatorMs >= stepMs &&
+      steps < this.rules.config.maxCatchUpSteps
+    ) {
+      this.physics.step(stepMs);
+      this.accumulatorMs -= stepMs;
+      steps += 1;
+    }
+    if (steps >= this.rules.config.maxCatchUpSteps) {
+      this.accumulatorMs = 0;
+    }
+
+    this.expireEffects(this.now());
+
+    const previousHeightM = this.tower.currentHeightM;
+    const update = this.updateTower();
+    if (Math.abs(update.currentHeightM - previousHeightM) > 1e-9) {
+      this.clientRevisionValue += 1;
+    }
+    this.camera.update(
+      deltaMs,
+      update.highestTopYWorldPx,
+      update.validBlocks.length > 0,
+    );
+    this.advanceState(deltaMs, update);
+    this.notify();
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Extras for D3 (not part of the minimal GameplayPort)              */
+  /* ---------------------------------------------------------------- */
+
+  getRenderBlocks(): readonly PhysicsBlock[] {
+    return this.physics.getBlocks();
+  }
+
+  getVisibleRenderBlocks(paddingWorldPx = 0): readonly PhysicsBlock[] {
+    return this.camera.getVisibleBlocks(
+      this.physics.getBlocks(),
+      paddingWorldPx,
+    );
+  }
+
+  getCameraViewport(): CameraViewport {
+    return this.camera.viewport;
+  }
+
+  getScoreState(): ScoreState {
+    return this.score.getState();
+  }
+
+  getEffectState(): GameplayEffectState {
+    this.expireEffects(this.now());
+    return {
+      active: [...this.activeEffects.values()].map((effect) => ({
+        effectId: effect.effectId,
+        kind: effect.kind,
+        magnitude: effect.magnitude,
+        durationMs: effect.durationMs,
+        appliedAtMs: effect.appliedAtMs,
+        expiresAtMs: effect.expiresAtMs,
+      })),
+      shieldExpiresAt:
+        this.shieldExpiresAtMs === null
+          ? null
+          : new Date(this.shieldExpiresAtMs).toISOString(),
+      simulationTimeScale: this.simulationTimeScaleValue,
+      gravityMultiplier: this.gravityMultiplierValue,
+      stabilityMultiplier: this.stabilityMultiplierValue,
+    };
+  }
+
+  hasEffect(kind: string): boolean {
+    this.expireEffects(this.now());
+    if (kind === 'shield') {
+      return (
+        this.shieldExpiresAtMs !== null &&
+        this.now() < this.shieldExpiresAtMs
+      );
+    }
+    return [...this.activeEffects.values()].some(
+      (effect) => effect.kind === kind,
+    );
+  }
+
+  activateShield(durationMs: number): EffectResult {
+    const now = this.now();
+    const safeDuration = Math.max(1, durationMs);
+    this.effectSeq += 1;
+    return this.applyAuthorizedEffect({
+      effectId: `shield_${this.effectSeq}`,
+      kind: 'shield',
+      parameters: {},
+      durationMs: safeDuration,
+      expiresAt: new Date(now + safeDuration).toISOString(),
+    });
+  }
+
+  getGeneratorState(): BlockGeneratorState {
+    return this.generator.getState();
+  }
+
+  getLastFailure(): GameplayFailure | null {
+    return this.lastFailureValue;
+  }
+
+  get activeBlockIdValue(): string | null {
+    return this.activeBlockId;
+  }
+
+  get clientRevision(): number {
+    return this.clientRevisionValue;
+  }
+
+  resetSession(): void {
+    this.physics.reset();
+    this.tower.resetStructure();
+    this.score.newSession();
+    this.generator.reset(this.seed);
+    this.clearEffects();
+    this.activeBlockId = null;
+    this.accumulatorMs = 0;
+    this.settleTimerMs = 0;
+    this.dropElapsedMs = 0;
+    this.clientRevisionValue += 1;
+    this.lastFailureValue = null;
+    this.stateValue = 'aiming';
+    if (!this.spawnNextBlock()) this.stateValue = 'rebuilding';
+    this.notify();
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Internals                                                         */
+  /* ---------------------------------------------------------------- */
+
+  private updateTower(): TowerUpdate {
+    const update = this.tower.update(
+      this.physics.getBlocks(),
+      this.physics.getContactEdges(),
+    );
+    this.score.update(update.currentHeightM, this.now());
+    return update;
+  }
+
+  private advanceState(deltaMs: number, update: TowerUpdate): void {
+    if (this.stateValue === 'aiming') {
+      if (update.collapsed) this.handleCollapse();
+      return;
+    }
+
+    if (
+      this.stateValue !== 'falling' &&
+      this.stateValue !== 'settling'
+    ) {
+      return;
+    }
+
+    if (this.activeBlockId === null) {
+      this.handleDropFailure();
+      return;
+    }
+
+    const active = this.findBlock(this.activeBlockId);
+    if (!active || active.phase === 'removed') {
+      this.handleDropFailure();
+      return;
+    }
+
+    const blocks = this.physics.getBlocks();
+    const hasFallingBlock = blocks.some(
+      (block) => block.phase === 'falling',
+    );
+
+    if (hasFallingBlock) {
+      this.stateValue = 'falling';
+      this.settleTimerMs = 0;
+    } else {
+      if (this.stateValue === 'falling') {
+        this.stateValue = 'settling';
+        this.settleTimerMs = 0;
+      }
+      this.settleTimerMs += deltaMs;
+      if (this.settleTimerMs >= this.rules.config.postSettleDelayMs) {
+        this.finalizeLanding(update);
+        return;
+      }
+    }
+
+    this.dropElapsedMs += deltaMs;
+    if (this.dropElapsedMs >= this.rules.config.settleTimeoutMs) {
+      this.handleDropFailure();
+      return;
+    }
+
+    if (update.collapsed) this.handleCollapse();
+  }
+
+  private finalizeLanding(update: TowerUpdate): void {
+    if (update.collapsed) {
+      this.handleCollapse();
+      return;
+    }
+
+    this.score.recordCandidate(update.currentHeightM, this.now());
+    this.activeBlockId = null;
+    this.setState('aiming');
+    this.settleTimerMs = 0;
+    this.dropElapsedMs = 0;
+    if (!this.spawnNextBlock()) {
+      this.setState('rebuilding');
+    }
+  }
+
+  private handleCollapse(): void {
+    if (this.stateValue === 'rebuilding') return;
+    if (this.activeBlockId !== null) {
+      this.physics.removeBlocks([this.activeBlockId]);
+      this.activeBlockId = null;
+    }
+    this.lastFailureValue = 'COLLAPSE';
+    this.setState('rebuilding');
+    this.settleTimerMs = 0;
+    this.dropElapsedMs = 0;
+    this.notify();
+  }
+
+  private handleDropFailure(): void {
+    if (this.stateValue === 'rebuilding') return;
+    if (this.activeBlockId !== null) {
+      this.physics.removeBlocks([this.activeBlockId]);
+      this.activeBlockId = null;
+    }
+    this.lastFailureValue = 'SETTLE_TIMEOUT';
+    this.setState('rebuilding');
+    this.settleTimerMs = 0;
+    this.dropElapsedMs = 0;
+    this.notify();
+  }
+
+  private setState(state: NonPausedState): void {
+    this.stateValue = state;
+  }
+
+  private spawnNextBlock(): boolean {
+    const type = this.generator.next();
+    const size = this.rules.blockWorldSize(type, 0);
+    const baseTopY = this.tower.getPlacementTopYWorldPx();
+    const xWorldPx = this.rules.boardCenterXWorldPx;
+    const clearance = this.rules.config.spawnClearanceWorldPx;
+    const cell = this.rules.config.cellSizeWorldPx;
+
+    for (let attempt = 0; attempt < this.maxSpawnAttempts; attempt += 1) {
+      this.blockSeq += 1;
+      const id = `blk_${this.blockSeq}`;
+      const yWorldPx =
+        baseTopY - clearance - size.heightWorldPx / 2 - attempt * cell;
+      const result = this.physics.createAimingBlock(
+        id,
+        type,
+        xWorldPx,
+        yWorldPx,
+      );
+      if (result.ok) {
+        this.activeBlockId = id;
+        this.setState('aiming');
+        this.settleTimerMs = 0;
+        this.dropElapsedMs = 0;
+        return true;
+      }
+      if (result.reason === 'INVALID_STATE' || result.reason === 'NOT_FOUND') {
+        break;
+      }
+    }
+
+    this.activeBlockId = null;
+    this.setState('rebuilding');
+    return false;
+  }
+
+  private getActiveBlock(): PhysicsBlock | null {
+    if (this.activeBlockId === null) return null;
+    return this.findBlock(this.activeBlockId) ?? null;
+  }
+
+  private findBlock(id: string): PhysicsBlock | undefined {
+    return this.physics.getBlocks().find((block) => block.id === id);
+  }
+
+  private applyEffectKind(
+    kind: string,
+    magnitude: number,
+    expiresAtMs: number,
+    parameters: unknown,
+  ): { result: EffectResult; cleanup: () => void } {
+    const modifier = isPhysicsModifierPort(this.physics)
+      ? this.physics
+      : null;
+    const noop = (): void => {};
+
+    switch (kind) {
+      case 'gravity':
+      case 'gravity_modifier': {
+        if (!modifier) return { result: 'UNSUPPORTED', cleanup: noop };
+        // A challenge increases gravity; an event/power-up may override the
+        // exact multiplier (e.g. low-gravity fun event) via parameters.
+        const explicit = readNumberParameter(parameters, 'gravityMultiplier');
+        const multiplier = clampMultiplier(
+          explicit ?? 1 + 0.5 * magnitude,
+          0.15,
+          3,
+        );
+        const previous = this.gravityMultiplierValue;
+        modifier.setGravityMultiplier(multiplier);
+        this.gravityMultiplierValue = multiplier;
+        return {
+          result: 'APPLIED',
+          cleanup: () => {
+            modifier.setGravityMultiplier(previous);
+            this.gravityMultiplierValue = previous;
+          },
+        };
+      }
+
+      case 'stability': {
+        if (!modifier?.setStabilityMultiplier) {
+          return { result: 'UNSUPPORTED', cleanup: noop };
+        }
+        // Challenge "stability" reduces stability; stabilizer/anchor boost it.
+        const explicit = readNumberParameter(
+          parameters,
+          'stabilityMultiplier',
+        );
+        const multiplier = clampMultiplier(
+          explicit ?? Math.max(0.2, 1 - 0.5 * magnitude),
+          0.2,
+          3,
+        );
+        const previous = this.stabilityMultiplierValue;
+        modifier.setStabilityMultiplier(multiplier);
+        this.stabilityMultiplierValue = multiplier;
+        return {
+          result: 'APPLIED',
+          cleanup: () => {
+            modifier.setStabilityMultiplier?.(previous);
+            this.stabilityMultiplierValue = previous;
+          },
+        };
+      }
+
+      case 'stabilizer':
+      case 'anchor': {
+        if (!modifier?.setStabilityMultiplier) {
+          return { result: 'UNSUPPORTED', cleanup: noop };
+        }
+        const explicit = readNumberParameter(
+          parameters,
+          'stabilityMultiplier',
+        );
+        const multiplier = clampMultiplier(explicit ?? 1 + magnitude, 0.2, 3);
+        const previous = this.stabilityMultiplierValue;
+        modifier.setStabilityMultiplier(multiplier);
+        this.stabilityMultiplierValue = multiplier;
+        return {
+          result: 'APPLIED',
+          cleanup: () => {
+            modifier.setStabilityMultiplier?.(previous);
+            this.stabilityMultiplierValue = previous;
+          },
+        };
+      }
+
+      case 'slow_motion': {
+        const previous = this.simulationTimeScaleValue;
+        const scale = Math.max(0.25, 1 - 0.5 * magnitude);
+        this.simulationTimeScaleValue = scale;
+        return {
+          result: 'APPLIED',
+          cleanup: () => {
+            this.simulationTimeScaleValue = previous;
+          },
+        };
+      }
+
+      case 'knockback':
+      case 'wobble': {
+        if (!modifier) return { result: 'UNSUPPORTED', cleanup: noop };
+        const targets = this.topValidBlockIds(3);
+        if (targets.length === 0) {
+          return { result: 'INVALID_STATE', cleanup: noop };
+        }
+        const isWobble = kind === 'wobble';
+        const impulse = modifier.applyImpulseToBlocks(targets, {
+          xWorldPxPerSec: (isWobble ? 70 : 220) * magnitude,
+          yWorldPxPerSec: -60 * magnitude,
+          angularDegPerSec: (isWobble ? 180 : 45) * magnitude,
+        });
+        if (!impulse.ok) {
+          return { result: 'UNSUPPORTED', cleanup: noop };
+        }
+        return { result: 'APPLIED', cleanup: noop };
+      }
+
+      case 'shield': {
+        this.shieldExpiresAtMs = Math.max(
+          this.shieldExpiresAtMs ?? 0,
+          expiresAtMs,
+        );
+        return { result: 'APPLIED', cleanup: noop };
+      }
+
+      case 'preview':
+        return { result: 'APPLIED', cleanup: noop };
+
+      default:
+        return { result: 'UNSUPPORTED', cleanup: noop };
+    }
+  }
+
+  private topValidBlockIds(limit: number): string[] {
+    return [...this.tower.validBlocks]
+      .sort((a, b) => a.topYWorldPx - b.topYWorldPx)
+      .slice(0, Math.max(1, limit))
+      .map((block) => block.id);
+  }
+
+  private removeEffect(effectId: string): void {
+    const effect = this.activeEffects.get(effectId);
+    if (!effect) return;
+    effect.cleanup();
+    this.activeEffects.delete(effectId);
+  }
+
+  private expireEffects(now: number): void {
+    let changed = false;
+    for (const [effectId, effect] of this.activeEffects.entries()) {
+      if (effect.expiresAtMs <= now) {
+        effect.cleanup();
+        this.activeEffects.delete(effectId);
+        changed = true;
+      }
+    }
+    if (this.shieldExpiresAtMs !== null && this.shieldExpiresAtMs <= now) {
+      this.shieldExpiresAtMs = null;
+      changed = true;
+    }
+    if (changed) {
+      // Expiry is a gameplay state change; listeners get a fresh view.
+      for (const listener of [...this.listeners]) {
+        try {
+          listener(this.getViewWithoutExpiry());
+        } catch {
+          // A broken UI listener must not stop the simulation.
+        }
+      }
+    }
+  }
+
+  private getViewWithoutExpiry(): TowerView {
+    const score = this.score.getState();
+    return {
+      state: this.stateValue,
+      currentHeightM: score.currentHeightM,
+      localPersonalBestM: score.localPersonalBestM,
+      verifiedPersonalBestM: score.verifiedPersonalBestM,
+      activeBlock: this.getActiveBlock(),
+      nextBlock: this.generator.peek(),
+      blockCount: this.tower.blockCount,
+      activeChunkIndex: this.chunkManager.getActiveChunkIndex(
+        score.currentHeightM,
+      ),
+    };
+  }
+
+  private clearEffects(): void {
+    for (const effect of this.activeEffects.values()) effect.cleanup();
+    this.activeEffects.clear();
+    this.seenEffectIds.clear();
+    this.shieldExpiresAtMs = null;
+    this.simulationTimeScaleValue = 1;
+    this.gravityMultiplierValue = 1;
+    this.stabilityMultiplierValue = 1;
+  }
+
+  private notify(): void {
+    const view = this.getView();
+    for (const listener of [...this.listeners]) {
+      try {
+        listener(view);
+      } catch {
+        // A broken UI listener must not stop the simulation.
+      }
+    }
+  }
+}
+
+function fail(reason: PhysicsFailureReason): PhysicsResult {
+  return { ok: false, reason };
+}
+
+/**
+ * Effects in the same family write the same physics field, so stacking is
+ * resolved per family rather than per raw string.
+ */
+function effectFamily(kind: string): string {
+  switch (kind) {
+    case 'gravity':
+    case 'gravity_modifier':
+      return 'gravity';
+    case 'stability':
+    case 'stabilizer':
+    case 'anchor':
+      return 'stability';
+    case 'knockback':
+    case 'wobble':
+      return 'impulse';
+    default:
+      return kind;
+  }
+}
+
+function readMagnitude(effect: AuthorizedEffect, fallback: number): number {
+  if (typeof effect.magnitude === 'number' && Number.isFinite(effect.magnitude)) {
+    return effect.magnitude;
+  }
+  const parameters = effect.parameters;
+  if (typeof parameters === 'number') return parameters;
+  if (typeof parameters === 'object' && parameters !== null) {
+    const value = (parameters as { magnitude?: unknown }).magnitude;
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+  }
+  return fallback;
+}
+
+function readNumberParameter(
+  parameters: unknown,
+  key: string,
+): number | undefined {
+  if (typeof parameters !== 'object' || parameters === null) return undefined;
+  const value = (parameters as Record<string, unknown>)[key];
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+function clampMultiplier(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+export function createGameplayEngine(
+  options: GameplayEngineOptions,
+): GameplayEngine {
+  return new GameplayEngine(options);
+}
+
+/** Re-exported for callers that want to type effect stacking explicitly. */
+export type { GameplayEffectStacking };

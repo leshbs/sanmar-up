@@ -1,0 +1,20 @@
+{
+  "state": "aiming",
+  "currentHeightM": 152.4,
+  "localPersonalBestM": 210.5,
+  "verifiedPersonalBestM": 198.2,
+  "activeBlock": {
+    "id": "blk_0143",
+    "type": "T",
+    "phase": "aiming",
+    "xWorldPx": 210,
+    "yWorldPx": -7340,
+    "rotationDeg": 90,
+    "topYWorldPx": -7400,
+    "linearSpeedWorldPxPerSec": 0,
+    "angularSpeedDegPerSec": 0
+  },
+  "nextBlock": "L",
+  "blockCount": 143,
+  "activeChunkIndex": 1
+}

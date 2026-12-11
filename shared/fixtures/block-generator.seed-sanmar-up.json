@@ -1,0 +1,5 @@
+{
+  "algorithm": "mulberry32-fnv1a-seven-bag-v1",
+  "seed": "sanmar-up",
+  "sequence": ["I", "T", "Z", "J", "S", "L", "O", "S", "J", "I", "T", "Z", "O", "L"]
+}

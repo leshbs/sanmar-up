@@ -1,0 +1,9 @@
+{
+  "effectId": "eff_01HZX9K3Q4M5N6P7R8S9T0V1W2",
+  "kind": "gravity",
+  "parameters": {
+    "magnitude": 0.5
+  },
+  "durationMs": 5000,
+  "expiresAt": "2026-12-11T10:00:05.000Z"
+}

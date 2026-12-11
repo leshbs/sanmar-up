@@ -58,37 +58,37 @@ P0 adalah fondasi gameplay, P1 adalah kompetisi online dasar, dan P2 adalah inte
 
 ### P0 — Alur gameplay dan generator
 
-- [ ] Bangun `GameplayPort` dan `FakePhysicsPort` agar aturan dapat diuji tanpa menunggu Matter.js.
-- [ ] Implementasikan state permainan, termasuk aiming, falling, settling, pause, dan rebuilding.
-- [ ] Batasi satu balok aktif; munculkan balok berikutnya hanya setelah kondisi settling terpenuhi.
-- [ ] Implementasikan generator ber-seed dan preview; gunakan seven-bag sebagai usulan awal.
-- [ ] Sepakati PRNG, encoding seed, algoritme shuffle, dan test vector bersama D4 sebelum sesi online diaktifkan.
-- [ ] Teruskan perintah gerak, rotasi, dan drop ke `PhysicsPort`; tampilkan hasil gagal melalui interface untuk D3.
+- [x] Bangun `GameplayPort` dan `FakePhysicsPort` agar aturan dapat diuji tanpa menunggu Matter.js.
+- [x] Implementasikan state permainan, termasuk aiming, falling, settling, pause, dan rebuilding.
+- [x] Batasi satu balok aktif; munculkan balok berikutnya hanya setelah kondisi settling terpenuhi.
+- [x] Implementasikan generator ber-seed dan preview; gunakan seven-bag sebagai usulan awal.
+- [x] Sepakati PRNG, encoding seed, algoritme shuffle, dan test vector bersama D4 sebelum sesi online diaktifkan. *(dipin di `shared/fixtures/block-generator.seed-sanmar-up.json`; menunggu ack D4)*
+- [x] Teruskan perintah gerak, rotasi, dan drop ke `PhysicsPort`; tampilkan hasil gagal melalui interface untuk D3.
 
 ### P0 — Tower, tinggi, dan rebuild
 
-- [ ] Tentukan validitas struktur berdasarkan kontak dengan foundation, batas area, dan kondisi stabil yang disepakati bersama D1.
-- [ ] Hitung tinggi dari batas atas collider balok valid dan konversikan ke meter virtual sesuai ruleset.
-- [ ] Pisahkan current height, personal best lokal, dan personal best terverifikasi dari server.
-- [ ] Deteksi collapse dan tangani objek lepas; tetapkan perilaku timeout settling bersama D1.
-- [ ] Implementasikan rebuild tanpa menurunkan personal best; gunakan retensi struktur valid sebagai usulan awal sampai keputusan final.
-- [ ] Implementasikan kamera vertikal yang mengikuti tower dengan ruang penempatan balok.
-- [ ] Pastikan viewport culling tidak menghapus body atau penopang yang masih relevan.
+- [x] Tentukan validitas struktur berdasarkan kontak dengan foundation, batas area, dan kondisi stabil yang disepakati bersama D1.
+- [x] Hitung tinggi dari batas atas collider balok valid dan konversikan ke meter virtual sesuai ruleset.
+- [x] Pisahkan current height, personal best lokal, dan personal best terverifikasi dari server.
+- [x] Deteksi collapse dan tangani objek lepas; tetapkan perilaku timeout settling bersama D1.
+- [x] Implementasikan rebuild tanpa menurunkan personal best; gunakan retensi struktur valid sebagai usulan awal sampai keputusan final.
+- [x] Implementasikan kamera vertikal yang mengikuti tower dengan ruang penempatan balok.
+- [x] Pastikan viewport culling tidak menghapus body atau penopang yang masih relevan.
 
 ### P1/P2 — Chunk dan efek
 
-- [ ] **P1:** Implementasikan chunk vertikal yang ukurannya dapat dikonfigurasi dan indeksnya mengikuti current height.
-- [ ] **P1:** Buat `TowerSnapshotInput` untuk active highest chunk, termasuk transisi naik, turun, dan rebuilding.
-- [ ] **P1:** Sediakan aturan koordinat relatif chunk dan fixture snapshot untuk D3/D4/D5.
-- [ ] **P2:** Sediakan penerapan effect yang diotorisasi server melalui interface bersama D5, termasuk durasi dan penanganan duplikasi.
-- [ ] **P2:** Pastikan challenge dan modifier tidak menghapus personal best atau mengubah skor terverifikasi.
+- [x] **P1:** Implementasikan chunk vertikal yang ukurannya dapat dikonfigurasi dan indeksnya mengikuti current height.
+- [x] **P1:** Buat `TowerSnapshotInput` untuk active highest chunk, termasuk transisi naik, turun, dan rebuilding.
+- [x] **P1:** Sediakan aturan koordinat relatif chunk dan fixture snapshot untuk D3/D4/D5.
+- [x] **P2:** Sediakan penerapan effect yang diotorisasi server melalui interface bersama D5, termasuk durasi dan penanganan duplikasi.
+- [x] **P2:** Pastikan challenge dan modifier tidak menghapus personal best atau mengubah skor terverifikasi.
 
 ### Pengujian dan integrasi
 
-- [ ] Uji generator dengan seed/test vector; uji tinggi, konektivitas, objek lepas, collapse, dan rebuild.
-- [ ] Uji current height turun sementara personal best tetap; uji batas chunk tepat serta transisi turun.
-- [ ] Uji kamera dan culling; integrasikan D1 melalui adapter dan sediakan fixture `GameplayPort` untuk D3.
-- [ ] Review kontrak snapshot, satuan, ruleset, dan efek bersama konsumen terkait.
+- [x] Uji generator dengan seed/test vector; uji tinggi, konektivitas, objek lepas, collapse, dan rebuild.
+- [x] Uji current height turun sementara personal best tetap; uji batas chunk tepat serta transisi turun.
+- [x] Uji kamera dan culling; sediakan fixture view untuk D3. *(adapter Matter D1 menunggu kode D1 masuk `main`)*
+- [ ] Review kontrak snapshot, satuan, ruleset, dan efek bersama konsumen terkait. *(draft: `docs/HANDOFF-D2.md`)*
 
 ---
 
