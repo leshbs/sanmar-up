@@ -4,9 +4,9 @@ info:
   version: 1.0.0
   description: |
     Backend contract: accounts, sessions, scores, leaderboard and tower
-    snapshots (Developer 4) plus quiz attempts and challenges (Developer 5).
-    Power-ups, events, rewards and the WebSocket transport are owned by D5 and
-    are intentionally not part of this document yet.
+    snapshots (Developer 4) plus quiz attempts, challenges and the realtime
+    socket ticket (Developer 5). Power-ups, events and rewards are owned by D5
+    and are intentionally not part of this document yet.
 
     All responses use the envelope `{ data, meta }` or `{ error, meta }` with
     `meta.apiVersion = 1`. Authentication is `Authorization: Bearer <accessToken>`;
@@ -22,6 +22,7 @@ tags:
   - name: leaderboard
   - name: quiz
   - name: challenges
+  - name: realtime
 paths:
   /api/health:
     get:
@@ -715,6 +716,34 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '410': { $ref: '#/components/responses/Expired' }
 
+  /api/realtime/ticket:
+    post:
+      tags: [realtime]
+      summary: Mint a single-use WebSocket ticket
+      description: |
+        The socket never carries the access token: the URL would land in proxy
+        logs and browser history. Mint a ticket here, then open
+        `ws://<host>/api/realtime` and send `{ "type": "auth", "ticket": "..." }`
+        as the first message within 5 seconds. The server answers
+        `{ "type": "ready" }` or closes the socket with code `4401` (ticket
+        unknown, expired or already used), `4400` (not an auth message) or
+        `4408` (no auth message in time).
+
+        Events are notifications, not state: delivery is at-most-once, so a
+        client must refetch over HTTP after a reconnect or a missed event.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201':
+          description: Ticket minted; valid for 30 seconds and single use.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/SocketTicket' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -760,6 +789,15 @@ components:
       properties:
         requestId: { type: string }
         apiVersion: { type: integer, enum: [1] }
+
+    SocketTicket:
+      type: object
+      required: [ticket, expiresAt]
+      properties:
+        ticket:
+          type: string
+          description: Opaque single-use ticket, sent as the first WebSocket message and never in the URL.
+        expiresAt: { type: string, format: date-time }
 
     ApiFailure:
       type: object

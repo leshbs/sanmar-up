@@ -10,8 +10,8 @@
     "dev": "tsx watch src/main.ts",
     "start": "node dist/main.js",
     "pretest": "npm run build -w @sanmar/shared",
-    "test": "tsx --test test/auth.test.ts test/sessions.test.ts test/scores-leaderboard.test.ts test/tower.test.ts test/idempotency.test.ts test/contract.test.ts test/quiz.test.ts test/challenges.test.ts test/competitive-contract.test.ts",
-    "test:integration": "tsx --test test/integration/postgres.test.ts",
+    "test": "tsx --test test/auth.test.ts test/sessions.test.ts test/scores-leaderboard.test.ts test/tower.test.ts test/idempotency.test.ts test/contract.test.ts test/quiz.test.ts test/challenges.test.ts test/competitive-contract.test.ts test/competitive-store.test.ts test/realtime.test.ts test/powerups.test.ts test/events.test.ts",
+    "test:integration": "tsx --test test/integration/postgres.test.ts test/integration/competitive.test.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
@@ -26,6 +26,7 @@
     "dotenv": "^16.4.5",
     "fastify": "^4.28.1",
     "jsonwebtoken": "^9.0.2",
+    "ws": "^8.23.2",
     "zod": "^3.23.8"
   },
   "devDependencies": {
@@ -33,6 +34,7 @@
     "@types/bcryptjs": "^2.4.6",
     "@types/jsonwebtoken": "^9.0.7",
     "@types/node": "^20.17.6",
+    "@types/ws": "^8.18.2",
     "prisma": "^5.22.0",
     "tsx": "^4.19.2",
     "typescript": "^5.6.3"

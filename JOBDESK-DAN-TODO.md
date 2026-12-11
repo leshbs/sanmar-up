@@ -177,28 +177,28 @@ P0 adalah fondasi gameplay, P1 adalah kompetisi online dasar, dan P2 adalah inte
 
 ### P2 — Quiz dan challenge
 
-- [ ] Siapkan bank soal general knowledge dengan empat pilihan dan satu jawaban benar.
-- [ ] Buat attempt dengan batas waktu; hindari pengulangan soal berlebihan sesuai aturan yang disepakati.
-- [ ] Validasi jawaban di server tanpa mengirim jawaban benar sebelum pemain menjawab.
-- [ ] Ikat token challenge pada pemain/target dan pastikan hanya dapat digunakan sekali.
+- [x] Siapkan bank soal general knowledge dengan empat pilihan dan satu jawaban benar.
+- [x] Buat attempt dengan batas waktu; hindari pengulangan soal berlebihan sesuai aturan yang disepakati.
+- [x] Validasi jawaban di server tanpa mengirim jawaban benar sebelum pemain menjawab.
+- [x] Ikat token challenge pada pemain/target dan pastikan hanya dapat digunakan sekali.
 - [ ] Implementasikan pemilihan target dari leaderboard serta penggunaan snapshot active chunk.
-- [ ] Validasi challenge, target, cooldown, shield, batas pemakaian, expiry, dan stacking secara transaksional.
-- [ ] Simpan challenge untuk target offline; sediakan inbox dan acknowledgement idempoten.
+- [x] Validasi challenge, target, cooldown, shield, batas pemakaian, expiry, dan stacking secara transaksional. *(stacking masih terbuka dengan D2)*
+- [x] Simpan challenge untuk target offline; sediakan inbox dan acknowledgement idempoten.
 - [ ] Koordinasikan penerapan efek sementara dengan D2 dan tampilannya dengan D3; jangan mengubah personal best atau skor verified.
-- [ ] Dokumentasikan batas jaminan pemulihan jika client crash sebelum acknowledgement.
+- [x] Dokumentasikan batas jaminan pemulihan jika client crash sebelum acknowledgement.
 
 ### P2 — Power-up, event, reward, dan realtime
 
-- [ ] Implementasikan inventori, aktivasi power-up, durasi, cooldown, batas penggunaan, dan validasi transaksi.
-- [ ] Implementasikan konfigurasi event dari server dan pisahkan ruleset/leaderboard untuk modifier gameplay.
-- [ ] Implementasikan reward dan klaim idempoten tanpa keunggulan fisika permanen.
-- [ ] Implementasikan notifikasi dan `SocketClient` sesuai kontrak event serta otorisasi penerima.
-- [ ] Implementasikan autentikasi koneksi, reconnect, deduplikasi event, dan pengambilan ulang data melalui HTTP.
-- [ ] Pastikan event realtime tidak membocorkan data privat dan tidak bergantung pada pengiriman exactly-once.
+- [x] Implementasikan inventori, aktivasi power-up, durasi, cooldown, batas penggunaan, dan validasi transaksi.
+- [x] Implementasikan konfigurasi event dari server. *(event dengan modifier gameplay belum ada: butuh ruleset/leaderboard terpisah dari D2 + D4)*
+- [x] Implementasikan reward dan klaim idempoten tanpa keunggulan fisika permanen.
+- [x] Implementasikan notifikasi dan `SocketClient` sesuai kontrak event serta otorisasi penerima. *(server: selesai; `SocketClient.ts` di sisi klien belum)*
+- [x] Implementasikan autentikasi koneksi, reconnect, deduplikasi event, dan pengambilan ulang data melalui HTTP. *(server: auth + at-most-once; reconnect/dedupe di klien belum)*
+- [x] Pastikan event realtime tidak membocorkan data privat dan tidak bergantung pada pengiriman exactly-once.
 
 ### Pengujian dan integrasi
 
-- [ ] Uji jawaban tidak bocor, expiry, token sekali pakai, serta cooldown/limit/shield.
+- [x] Uji jawaban tidak bocor, expiry, token sekali pakai, serta cooldown/limit/shield.
 - [ ] Uji transaksi inventori/reward, request konkuren, challenge offline, duplikasi, dan reconnect dengan fake clock.
 - [ ] Uji izin event dan pemisahan ruleset event; integrasikan D2/D3/D4 melalui adapter.
 - [ ] Jalankan alur dua akun: leaderboard → snapshot → quiz → challenge → inbox → efek → acknowledgement.

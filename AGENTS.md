@@ -13,7 +13,7 @@ pembagian tugas di [`JOBDESK-DAN-TODO.md`](JOBDESK-DAN-TODO.md), dan requirement
 | D2 Mikael | Gameplay rules | lihat branch/PR masing-masing |
 | D3 Lesharo | UI | lihat branch/PR masing-masing |
 | **D4 Matthew** | **Backend core, auth, session, score, leaderboard, tower snapshot** | **selesai — lihat [`docs/HANDOFF-D4.md`](docs/HANDOFF-D4.md)** |
-| D5 | Competitive systems (quiz, challenge, power-up, event, reward, realtime) | **sebagian — quiz + challenge selesai, lihat [`docs/HANDOFF-D5.md`](docs/HANDOFF-D5.md)**; power-up/event/reward/WebSocket belum |
+| D5 | Competitive systems (quiz, challenge, power-up, event, reward, realtime) | **sebagian — quiz, challenge, realtime, power-up, dan event/reward (cosmetic/competitive) selesai, lihat [`docs/HANDOFF-D5.md`](docs/HANDOFF-D5.md)**; event gameplay menunggu D2 + D4 |
 
 Jangan mengklaim pekerjaan developer lain sudah selesai hanya dari dokumen ini.
 Selalu cek kode dan `git log`.
@@ -24,7 +24,7 @@ Selalu cek kode dan `git log`.
 npm install
 npm run typecheck     # shared + server + client
 npm run build
-npm test              # 50 tes backend (D4 + D5), in-memory, tanpa DB
+npm test              # 71 tes backend (D4 + D5), in-memory, tanpa DB
 ```
 
 Smoke test end-to-end (butuh server jalan di terminal lain):
@@ -44,12 +44,17 @@ npm run smoke
   `meta.apiVersion = 1`, header `x-request-id`.
 - Kirim `Idempotency-Key` untuk create session, actions, score, tower, finish.
 - Hanya skor `verified` yang masuk leaderboard; `pending` berarti belum terverifikasi.
-- Endpoint D5 yang **sudah** ada: quiz (`/api/quiz/attempts*`) dan challenge
-  (`/api/challenges*`), lihat [`docs/HANDOFF-D5.md`](docs/HANDOFF-D5.md).
-  Power-up/event/reward dan WebSocket **belum ada**; jangan menganggapnya
-  berjalan.
+- Endpoint D5 yang **sudah** ada: quiz (`/api/quiz/attempts*`), challenge
+  (`/api/challenges*`), realtime (`POST /api/realtime/ticket` +
+  `ws://<host>/api/realtime`), power-up (`/api/powerups*`), dan event/reward
+  (`/api/events*`, `/api/rewards*`), lihat
+  [`docs/HANDOFF-D5.md`](docs/HANDOFF-D5.md). Event **gameplay** belum ada karena
+  butuh ruleset/leaderboard terpisah — jangan menganggapnya berjalan.
 - Database: default `STORE=memory` (tanpa setup). Produksi `STORE=prisma` +
-  PostgreSQL; schema, migration, dan seed ada di `server/prisma/`.
+  PostgreSQL; schema, migration, dan seed ada di `server/prisma/`. Quiz/challenge
+  ikut pindah ke PostgreSQL lewat `createCompetitiveStore`
+  (`server/src/store/prisma-competitive.ts`) dan bank soal disemai otomatis saat
+  boot.
 - Jangan commit `node_modules/`, `dist/`, `.env`, atau file build lain; sudah
   di-ignore oleh `.gitignore`.
 

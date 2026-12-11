@@ -71,6 +71,26 @@ const limitSchema = z.coerce
   .max(LIMITS.maxPageLimit)
   .optional();
 
+/* ------------------------------------------------------------------ */
+/* Power-ups                                                           */
+/* ------------------------------------------------------------------ */
+
+export const powerUpParamsSchema = z.object({
+  id: z.string().min(1).max(64),
+});
+
+/* ------------------------------------------------------------------ */
+/* Events and rewards                                                  */
+/* ------------------------------------------------------------------ */
+
+export const eventParamsSchema = z.object({
+  id: z.string().min(1).max(64),
+});
+
+export const rewardParamsSchema = z.object({
+  id: z.string().min(1).max(128),
+});
+
 export const challengeInboxQuerySchema = z.object({
   status: challengeStatusSchema.optional(),
   cursor: cursorSchema,

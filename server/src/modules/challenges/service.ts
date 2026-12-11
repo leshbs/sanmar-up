@@ -120,28 +120,39 @@ export class ChallengeService {
       throw apiErrors.conflict('Target inbox is full, try again later');
     }
 
-    // Atomic gate: only one request can spend this token.
-    const consumed = await this.store.consumeChallengeToken(token.id, now);
-    if (!consumed) throw apiErrors.conflict('Challenge token has already been used');
-
+    // Atomic gate: only one request can spend this token. The adapter re-checks
+    // the quotas above inside the same transaction, so a burst cannot slip past
+    // the advisory pre-checks.
     const challengeId = newId('chl');
     const effect = rollEffect(challengeId);
+    // The adapter spends the token inside the insert transaction; null means a
+    // concurrent request already spent it (or the quotas above were hit).
     const challenge = await this.store.createChallenge({
-      id: challengeId,
-      senderUserId: actor.id,
-      targetUserId: target.id,
-      status: 'pending',
-      effectId: newId('eff'),
-      effectKind: effect.kind,
-      effectMagnitude: effect.magnitude,
-      effectDurationMs: effect.durationMs,
-      createdAt: now,
-      expiresAt: new Date(now.getTime() + COMPETITIVE_LIMITS.challenge.inboxTtlMs),
-      acknowledgedAt: null,
-      resolvedAt: null,
-      effectStartsAt: null,
-      effectExpiresAt: null,
+      tokenId: token.id,
+      limits: {
+        sentSince: since,
+        senderLimitPer24h: COMPETITIVE_LIMITS.challenge.senderLimitPer24h,
+        targetCooldownMs: COMPETITIVE_LIMITS.challenge.targetCooldownMs,
+        maxPendingPerTarget: COMPETITIVE_LIMITS.challenge.maxPendingPerTarget,
+      },
+      challenge: {
+        id: challengeId,
+        senderUserId: actor.id,
+        targetUserId: target.id,
+        status: 'pending',
+        effectId: newId('eff'),
+        effectKind: effect.kind,
+        effectMagnitude: effect.magnitude,
+        effectDurationMs: effect.durationMs,
+        createdAt: now,
+        expiresAt: new Date(now.getTime() + COMPETITIVE_LIMITS.challenge.inboxTtlMs),
+        acknowledgedAt: null,
+        resolvedAt: null,
+        effectStartsAt: null,
+        effectExpiresAt: null,
+      },
     });
+    if (!challenge) throw apiErrors.conflict('Challenge token has already been used');
 
     this.events.publish(target.id, {
       eventId: newId('evt'),
