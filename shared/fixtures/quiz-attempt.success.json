@@ -1,0 +1,27 @@
+{
+  "data": {
+    "attemptId": "qat_5c1f0a9d8b7e6f5a4b3c2d1e0f9a8b7c",
+    "status": "open",
+    "question": {
+      "questionId": "q_science_001",
+      "category": "science",
+      "difficulty": "easy",
+      "prompt": "Which chemical symbol represents gold?",
+      "options": [
+        "Ag",
+        "Au",
+        "Gd",
+        "Go"
+      ]
+    },
+    "startedAt": "2026-01-01T12:00:00.000Z",
+    "expiresAt": "2026-01-01T12:00:15.000Z",
+    "answeredAt": null,
+    "chosenOptionIndex": null,
+    "correct": null
+  },
+  "meta": {
+    "requestId": "req_1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d",
+    "apiVersion": 1
+  }
+}

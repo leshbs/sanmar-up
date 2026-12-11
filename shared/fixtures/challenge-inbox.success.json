@@ -1,0 +1,59 @@
+{
+  "data": {
+    "items": [
+      {
+        "challengeId": "chl_1f2e3d4c5b6a79880716253443526170",
+        "sender": {
+          "userId": "usr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "username": "alvin"
+        },
+        "target": {
+          "userId": "usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "username": "mikael"
+        },
+        "status": "pending",
+        "effect": {
+          "effectId": "eff_0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+          "kind": "wobble",
+          "magnitude": 0.62,
+          "durationMs": 6000,
+          "startsAt": null,
+          "expiresAt": null
+        },
+        "createdAt": "2026-01-01T12:05:00.000Z",
+        "expiresAt": "2026-01-02T12:05:00.000Z",
+        "acknowledgedAt": null,
+        "resolvedAt": null
+      },
+      {
+        "challengeId": "chl_2a3b4c5d6e7f8091a2b3c4d5e6f70819",
+        "sender": {
+          "userId": "usr_cccccccccccccccccccccccccccccccc",
+          "username": "adriel"
+        },
+        "target": {
+          "userId": "usr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "username": "mikael"
+        },
+        "status": "applied",
+        "effect": {
+          "effectId": "eff_1b2c3d4e5f60718293a4b5c6d7e8f901",
+          "kind": "gravity",
+          "magnitude": 0.4,
+          "durationMs": 4500,
+          "startsAt": "2026-01-01T11:40:00.000Z",
+          "expiresAt": "2026-01-01T11:40:04.500Z"
+        },
+        "createdAt": "2026-01-01T11:35:00.000Z",
+        "expiresAt": "2026-01-02T11:35:00.000Z",
+        "acknowledgedAt": "2026-01-01T11:40:00.000Z",
+        "resolvedAt": "2026-01-01T11:40:00.000Z"
+      }
+    ],
+    "nextCursor": null
+  },
+  "meta": {
+    "requestId": "req_3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f",
+    "apiVersion": 1
+  }
+}

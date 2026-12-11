@@ -201,11 +201,11 @@ type Page<T> = { items: T[]; nextCursor: string | null };
 | `GET /leaderboard/me?window=all_time\|24h&rulesetId=…` | bearer | `{entry: LeaderboardEntry \| null}`. |
 | `PUT /game/sessions/:id/tower` | `TowerSnapshotInput` | `{revision,updatedAt}`; hanya owner sesi aktif, `clientRevision` harus lebih baru. |
 | `GET /player/:id/tower` | bearer | `{snapshot: TowerSnapshot \| null}`; jika ada, hanya active chunk. |
-| `POST /quiz/attempts` | `{targetUserId}` | `{attemptId,questionId,question,choices:[{id,text}],expiresAt}`; tepat 4 pilihan, tanpa jawaban benar. |
-| `POST /quiz/answer` | `{attemptId,choiceId}` | `{correct,challengeToken,expiresAt}`; token dan expiry `null` jika salah/kedaluwarsa. |
-| `POST /challenges` | `{targetUserId,challengeToken}` | `{challengeId,status,expiresAt}`; server memastikan token terikat owner/target dan hanya dipakai sekali. |
+| `POST /quiz/attempts` | `{category?}` (opsional) | `{attemptId,questionId,question,choices:[{id,text}],expiresAt}`; tepat 4 pilihan, tanpa jawaban benar. |
+| `POST /quiz/attempts/:id/answer` | `{optionIndex:0\|1\|2\|3}` | `{attemptId,status,correct,correctOptionIndex,answeredAt,challengeToken,challengeTokenExpiresAt}`; token dan expiry `null` jika jawaban salah. Attempt kedaluwarsa → `410 EXPIRED`, attempt yang sudah dijawab → `409 CONFLICT`. |
+| `POST /challenges` | `{token,targetUserId}` | `ChallengeDto`; server memastikan token terikat owner dan hanya dipakai sekali. Body memakai `token` (bukan `challengeToken`) karena kontrak menandai field bernama `challengeToken` untuk token keluaran, bukan masukan. |
 | `GET /challenges/inbox?cursor=…&limit=…` | bearer | `Page<ChallengeDto>` untuk penerima. |
-| `POST /challenges/:id/ack` | `{outcome:'applied'\|'declined'}` | `{challengeId,status}`; idempoten; otorisasi penerima dan status kedaluwarsa diperiksa. |
+| `POST /challenges/:id/ack` | `{outcome:'applied'\|'declined'}` | `ChallengeDto`; idempoten; otorisasi penerima dan status kedaluwarsa diperiksa. |
 | `GET /powerups/inventory` | bearer | `{items:[{powerupId,quantity}]}`. |
 | `POST /powerups/use` | `{powerupId,sessionId}` | `{activationId,effect,expiresAt}`; inventori/cooldown ditransaksikan server. |
 | `GET /events/active` | bearer | `{items: EventDto[]}`; konfigurasi publik dan ruleset yang diizinkan. |
@@ -216,6 +216,14 @@ type Page<T> = { items: T[]; nextCursor: string | null };
 `ChallengeDto = {challengeId, senderUserId, targetUserId, status, effect, expiresAt}`; status awal `pending`, terminal `applied`, `declined`, atau `expired`. `effect` memakai `AuthorizedEffect` dari bagian 5; kind, parameter Zod per kind, stacking, durasi dan konfigurasi harus disepakati D2/D5 di `shared` sebelum fitur diaktifkan. `EventDto = {eventId, name, startsAt, endsAt, rulesetId, rulesetVersion}`; event yang mengubah gameplay memakai ruleset dan leaderboard terpisah. Semua endpoint selain register/login/refresh memerlukan bearer kecuali dokumentasi endpoint eksplisit menyatakan lain.
 
 PRD menyarankan `GET /quiz/question`; usulan `POST /quiz/attempts` di atas sengaja digunakan karena membuat attempt dan memulai waktu, sehingga tidak aman diperlakukan sebagai pembacaan yang dapat di-cache atau diulang browser. Perubahan endpoint usulan ini perlu disepakati pada PR kontrak.
+
+**Keputusan kontrak yang perlu direview (D5, PR kontrak):**
+
+- `POST /quiz/attempts` menerima body opsional `{category?}` (bukan `{targetUserId}`); target dipilih di langkah challenge. Ini menghindari attempt aktif yang terbuang bila rencana perubahan target.
+- `POST /quiz/attempts/:id/answer` menggantikan `POST /quiz/answer` supaya attempt id ada di path dan respons memuat `correctOptionIndex` (jawaban baru dibuka setelah dijawab).
+- `POST /challenges` menerima `{token,targetUserId}` dan mengembalikan `ChallengeDto` lengkap; `/ack` juga mengembalikan `ChallengeDto`, bukan `{challengeId,status}` saja, karena `applied` menstempel `effect.startsAt`/`effect.expiresAt` yang dibutuhkan D2/D3.
+- `ChallengeDto` memakai objek `sender`/`target` (`{userId,username}`) daripada `senderUserId`/`targetUserId` datar, mengikuti bentuk yang sudah dipublikasikan di `@sanmar/shared` dan fixture, agar UI tidak perlu request tambahan untuk nama.
+- Tambahan read-only `GET /quiz/attempts/:id` dan `GET /challenges/:id` untuk pemulihan setelah reconnect.
 
 **Contoh respons:**
 

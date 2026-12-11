@@ -22,6 +22,19 @@ enum ScoreStatus {
   rejected
 }
 
+enum QuizAttemptStatus {
+  open
+  answered
+  expired
+}
+
+enum ChallengeStatus {
+  pending
+  applied
+  declined
+  expired
+}
+
 model User {
   id                   String    @id
   username             String    @unique
@@ -35,6 +48,11 @@ model User {
   sessions      GameSession[]
   scores        ScoreRecord[]
   snapshot      TowerSnapshot?
+
+  quizAttempts      QuizAttempt[]
+  challengeTokens   ChallengeToken[]
+  sentChallenges    Challenge[]      @relation("ChallengeSender")
+  receivedChallenges Challenge[]     @relation("ChallengeTarget")
 
   @@map("users")
 }
@@ -137,4 +155,86 @@ model IdempotencyKey {
 
   @@index([createdAt])
   @@map("idempotency_keys")
+}
+// Developer 5 — competitive systems (quiz, challenge token, challenge inbox).
+// Additive only: no Developer 4 table is altered by this section.
+
+model QuizQuestion {
+  id                 String   @id
+  category           String
+  difficulty         String
+  prompt             String
+  options            Json
+  correctOptionIndex Int
+  active             Boolean  @default(true)
+  createdAt          DateTime @default(now())
+
+  attempts QuizAttempt[]
+
+  @@index([category, active])
+  @@map("quiz_questions")
+}
+
+model QuizAttempt {
+  id                String            @id
+  userId            String
+  questionId        String
+  status            QuizAttemptStatus @default(open)
+  startedAt         DateTime
+  expiresAt         DateTime
+  answeredAt        DateTime?
+  chosenOptionIndex Int?
+  correct           Boolean?
+  createdAt         DateTime          @default(now())
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  question       QuizQuestion    @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  challengeToken ChallengeToken?
+
+  @@index([userId, status, expiresAt])
+  @@index([userId, startedAt])
+  @@map("quiz_attempts")
+}
+
+model ChallengeToken {
+  id        String    @id
+  userId    String
+  attemptId String    @unique
+  createdAt DateTime  @default(now())
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  attempt   QuizAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  challenge Challenge?
+
+  @@index([userId, usedAt])
+  @@map("challenge_tokens")
+}
+
+model Challenge {
+  id               String          @id
+  tokenId          String          @unique
+  senderUserId     String
+  targetUserId     String
+  status           ChallengeStatus @default(pending)
+  effectId         String
+  effectKind       String
+  effectMagnitude  Float
+  effectDurationMs Int
+  createdAt        DateTime        @default(now())
+  expiresAt        DateTime
+  acknowledgedAt   DateTime?
+  resolvedAt       DateTime?
+  effectStartsAt   DateTime?
+  effectExpiresAt  DateTime?
+
+  token  ChallengeToken @relation(fields: [tokenId], references: [id], onDelete: Restrict)
+  sender User           @relation("ChallengeSender", fields: [senderUserId], references: [id], onDelete: Cascade)
+  target User           @relation("ChallengeTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+
+  @@index([targetUserId, status, createdAt])
+  @@index([senderUserId, createdAt])
+  @@index([targetUserId, createdAt])
+  @@map("challenges")
 }

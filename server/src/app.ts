@@ -14,18 +14,31 @@ import { playerRoutes } from './modules/players/routes.js';
 import { sessionRoutes } from './modules/sessions/routes.js';
 import { scoreRoutes } from './modules/scores/routes.js';
 import { leaderboardRoutes } from './modules/leaderboard/routes.js';
+import { quizRoutes } from './modules/quiz/routes.js';
+import { QuizService } from './modules/quiz/service.js';
+import { QUIZ_BANK } from './modules/quiz/bank.js';
+import { challengeRoutes } from './modules/challenges/routes.js';
+import { ChallengeService } from './modules/challenges/service.js';
+import { MemoryCompetitiveStore } from './store/memory-competitive.js';
+import type { CompetitiveStore } from './store/competitive.js';
+import { MemoryEventTransport, type EventTransport } from './events/transport.js';
 import { send } from './http.js';
 
 export type BuildAppOptions = {
   config: AppConfig;
   store?: Store;
   clock?: Clock;
+  competitiveStore?: CompetitiveStore;
+  events?: EventTransport;
 };
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
   const { config } = options;
   const store = options.store ?? (await createStore(config));
   const clock = options.clock ?? systemClock;
+  const competitiveStore =
+    options.competitiveStore ?? new MemoryCompetitiveStore(QUIZ_BANK);
+  const events = options.events ?? new MemoryEventTransport();
 
   const app = Fastify({
     logger: config.nodeEnv === 'test' ? false : { level: config.logLevel },
@@ -37,6 +50,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   app.decorate('store', store);
   app.decorate('config', config);
   app.decorate('clock', clock);
+  app.decorate('competitiveStore', competitiveStore);
+  app.decorate('events', events);
+  app.decorate('quiz', new QuizService(competitiveStore, clock));
+  app.decorate('challenges', new ChallengeService(competitiveStore, store, clock, events));
 
   await app.register(cookie);
   await app.register(cors, {
@@ -128,6 +145,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   await app.register(sessionRoutes);
   await app.register(scoreRoutes);
   await app.register(leaderboardRoutes);
+  await app.register(quizRoutes);
+  await app.register(challengeRoutes);
 
   return app;
 }

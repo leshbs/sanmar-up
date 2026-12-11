@@ -3,10 +3,10 @@ info:
   title: SANMAR UP! API
   version: 1.0.0
   description: |
-    Developer 4 backend contract: accounts, sessions, scores, leaderboard and
-    tower snapshots. Competitive endpoints (quiz, challenges, power-ups, events,
-    rewards, realtime) are owned by D5 and are intentionally not part of this
-    document yet.
+    Backend contract: accounts, sessions, scores, leaderboard and tower
+    snapshots (Developer 4) plus quiz attempts and challenges (Developer 5).
+    Power-ups, events, rewards and the WebSocket transport are owned by D5 and
+    are intentionally not part of this document yet.
 
     All responses use the envelope `{ data, meta }` or `{ error, meta }` with
     `meta.apiVersion = 1`. Authentication is `Authorization: Bearer <accessToken>`;
@@ -20,6 +20,8 @@ tags:
   - name: sessions
   - name: scores
   - name: leaderboard
+  - name: quiz
+  - name: challenges
 paths:
   /api/health:
     get:
@@ -507,6 +509,212 @@ paths:
         '400': { $ref: '#/components/responses/Validation' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
 
+  /api/quiz/attempts:
+    post:
+      tags: [quiz]
+      summary: Start a timed quiz attempt
+      description: |
+        A player may hold only one open attempt (second attempt is a 409 with
+        `details.attemptId`). At most 30 attempts per rolling hour (429). The
+        correct option is never returned before the attempt is answered.
+        Recently served questions are avoided for the same player.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QuizAttemptStartRequest' }
+      responses:
+        '201':
+          description: Attempt opened.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/QuizAttempt' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/quiz/attempts/{id}:
+    get:
+      tags: [quiz]
+      summary: Read one of the caller's attempts
+      description: An open attempt past its TTL is reported as `expired`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/QuizAttemptId'
+      responses:
+        '200':
+          description: Attempt.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/QuizAttempt' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/quiz/attempts/{id}/answer:
+    post:
+      tags: [quiz]
+      summary: Answer an open attempt
+      description: |
+        Answering twice is a 409; answering after the TTL is a 410. A correct
+        answer mints a single-use `challengeToken` valid for 10 minutes, which
+        is the only way to create a challenge. A wrong answer mints nothing.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/QuizAttemptId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QuizAnswerRequest' }
+      responses:
+        '200':
+          description: Answer recorded.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/QuizAnswer' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '410': { $ref: '#/components/responses/Expired' }
+
+  /api/challenges:
+    post:
+      tags: [challenges]
+      summary: Spend a challenge token to challenge another player
+      description: |
+        Rules, in order: token must exist (404), belong to the caller (403), be
+        unexpired (410) and unused (409); the target must not be the caller (400)
+        and must exist (404); the sender is limited to 5 challenges per 24h (429);
+        a player enjoys a 10 minute protection cooldown after receiving any
+        challenge (409 with `details.retryAfterMs`); one pending challenge per
+        sender/target pair and at most 10 pending per target (409). The effect is
+        rolled deterministically from the challenge id and does not start until
+        the target acknowledges it. Idempotent with `Idempotency-Key`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateChallengeRequest' }
+      responses:
+        '201':
+          description: Challenge created and queued for the target.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Challenge' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '410': { $ref: '#/components/responses/Expired' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/challenges/inbox:
+    get:
+      tags: [challenges]
+      summary: The caller's challenge inbox, newest first
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: status
+          schema: { type: string, enum: [pending, applied, declined, expired] }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of challenges.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/ChallengePage' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /api/challenges/{id}:
+    get:
+      tags: [challenges]
+      summary: Read a challenge the caller sent or received
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ChallengeId'
+      responses:
+        '200':
+          description: Challenge.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Challenge' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/challenges/{id}/ack:
+    post:
+      tags: [challenges]
+      summary: Apply or decline a pending challenge (target only)
+      description: |
+        Only the target can acknowledge. Replaying the same outcome is
+        idempotent; a different outcome after resolution is a 409 and an
+        expired challenge is a 410. `applied` stamps `effect.startsAt` and
+        `effect.expiresAt`; `declined` leaves them null. The sender receives
+        the `challenge:resolved` realtime event.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ChallengeId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AckChallengeRequest' }
+      responses:
+        '200':
+          description: Challenge resolved.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Challenge' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '410': { $ref: '#/components/responses/Expired' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -534,6 +742,16 @@ components:
       in: query
       name: limit
       schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+    QuizAttemptId:
+      in: path
+      name: id
+      required: true
+      schema: { type: string }
+    ChallengeId:
+      in: path
+      name: id
+      required: true
+      schema: { type: string }
 
   schemas:
     ApiMeta:
@@ -733,6 +951,128 @@ components:
             revision: { type: integer, minimum: 1 }
             updatedAt: { type: string, format: date-time }
 
+    QuizCategory:
+      type: string
+      enum: [science, geography, history, mathematics, technology, culture, general]
+
+    QuizAttemptStartRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        category: { $ref: '#/components/schemas/QuizCategory' }
+
+    QuizQuestion:
+      type: object
+      description: The correct option is never part of this payload.
+      required: [questionId, category, difficulty, prompt, options]
+      properties:
+        questionId: { type: string }
+        category: { $ref: '#/components/schemas/QuizCategory' }
+        difficulty: { type: string, enum: [easy, medium, hard] }
+        prompt: { type: string }
+        options:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items: { type: string }
+
+    QuizAttempt:
+      type: object
+      required: [attemptId, status, question, startedAt, expiresAt, answeredAt, chosenOptionIndex, correct]
+      properties:
+        attemptId: { type: string }
+        status: { type: string, enum: [open, answered, expired] }
+        question: { $ref: '#/components/schemas/QuizQuestion' }
+        startedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        answeredAt: { type: string, format: date-time, nullable: true }
+        chosenOptionIndex: { type: integer, minimum: 0, maximum: 3, nullable: true }
+        correct: { type: boolean, nullable: true }
+
+    QuizAnswerRequest:
+      type: object
+      additionalProperties: false
+      required: [optionIndex]
+      properties:
+        optionIndex: { type: integer, enum: [0, 1, 2, 3] }
+
+    QuizAnswer:
+      type: object
+      required: [attemptId, status, correct, correctOptionIndex, answeredAt, challengeToken, challengeTokenExpiresAt]
+      properties:
+        attemptId: { type: string }
+        status: { type: string, enum: [answered] }
+        correct: { type: boolean }
+        correctOptionIndex: { type: integer, minimum: 0, maximum: 3 }
+        answeredAt: { type: string, format: date-time }
+        challengeToken:
+          type: string
+          nullable: true
+          description: Single-use token, issued only for a correct answer.
+        challengeTokenExpiresAt: { type: string, format: date-time, nullable: true }
+
+    CreateChallengeRequest:
+      type: object
+      additionalProperties: false
+      required: [token, targetUserId]
+      properties:
+        token: { type: string }
+        targetUserId: { type: string }
+
+    AckChallengeRequest:
+      type: object
+      additionalProperties: false
+      required: [outcome]
+      properties:
+        outcome: { type: string, enum: [applied, declined] }
+
+    ChallengeParticipant:
+      type: object
+      required: [userId, username]
+      properties:
+        userId: { type: string }
+        username: { type: string }
+
+    ChallengeEffect:
+      type: object
+      required: [effectId, kind, magnitude, durationMs, startsAt, expiresAt]
+      properties:
+        effectId: { type: string }
+        kind:
+          type: string
+          enum: [knockback, wobble, gravity, stability]
+        magnitude: { type: number, minimum: 0.25, maximum: 1 }
+        durationMs: { type: integer, minimum: 3000, maximum: 8000 }
+        startsAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Null until the target applies the challenge.
+        expiresAt: { type: string, format: date-time, nullable: true }
+
+    Challenge:
+      type: object
+      required: [challengeId, sender, target, status, effect, createdAt, expiresAt, acknowledgedAt, resolvedAt]
+      properties:
+        challengeId: { type: string }
+        sender: { $ref: '#/components/schemas/ChallengeParticipant' }
+        target: { $ref: '#/components/schemas/ChallengeParticipant' }
+        status: { type: string, enum: [pending, applied, declined, expired] }
+        effect: { $ref: '#/components/schemas/ChallengeEffect' }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        acknowledgedAt: { type: string, format: date-time, nullable: true }
+        resolvedAt: { type: string, format: date-time, nullable: true }
+
+    ChallengePage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Challenge' }
+        nextCursor: { type: string, nullable: true }
+
   responses:
     Validation:
       description: Request validation failed.
@@ -761,6 +1101,11 @@ components:
           schema: { $ref: '#/components/schemas/ApiFailure' }
     RateLimited:
       description: Too many requests. May include Retry-After.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiFailure' }
+    Expired:
+      description: The resource existed but timed out (quiz attempt, challenge token, challenge inbox entry).
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ApiFailure' }

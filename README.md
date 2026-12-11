@@ -5,9 +5,10 @@ akun, session online, action log, skor, leaderboard (global + rolling 24 jam),
 snapshot tower, database, dan kontrak `ApiClient`.
 
 Game: **SANMAR UP! / TOWER UP!** — stacking puzzle berbasis fisika, kompetisi
-tinggi tower, quiz-slingshot, dan power-up. Backend ini hanya memiliki domain
-**core + leaderboard**; endpoint quiz/challenge/power-up/event/reward/realtime
-milik D5 belum diimplementasikan.
+tinggi tower, quiz-slingshot, dan power-up. Backend ini memiliki domain
+**core + leaderboard** (D4) serta **quiz + challenge** (D5). Power-up, event,
+reward, dan transport WebSocket milik D5 belum diimplementasikan; lihat
+[`docs/HANDOFF-D5.md`](docs/HANDOFF-D5.md).
 
 > **Agent/developer berikutnya:** baca [`AGENTS.md`](AGENTS.md) dan
 > [`docs/HANDOFF-D4.md`](docs/HANDOFF-D4.md) dulu. Dokumen itu merangkum status,
@@ -27,7 +28,9 @@ milik D5 belum diimplementasikan.
 | Idempotency-Key + replay response | ✅ (lihat batasan) |
 | PostgreSQL + Prisma schema, migration, seed, adapter | ✅ siap; tes DB opsional |
 | Redis | ⏳ belum dipakai runtime (schema siap) |
-| Tes otomatis | ✅ 26 tes lulus (in-memory + fake clock) |
+| Quiz + challenge (D5): attempt server-side, token sekali pakai, inbox, ack | ✅ ✅ (in-memory, tanpa WebSocket) |
+| Power-up, event, reward, realtime/WebSocket (D5) | ⏳ belum — lihat [`docs/HANDOFF-D5.md`](docs/HANDOFF-D5.md) |
+| Tes otomatis | ✅ 50 tes lulus (in-memory + fake clock) |
 | DB/migration test | ⏳ butuh `DATABASE_URL` (test disiapkan) |
 | OpenAPI + dokumentasi + fixtures | ✅ |
 
@@ -76,8 +79,8 @@ submit skor → leaderboard → profil.
 npm test
 ```
 
-26 tes, memakai Fastify `inject`, `MemoryStore`, dan `FakeClock` (tanpa network
-dan tanpa database):
+50 tes, memakai Fastify `inject`, `MemoryStore`, `MemoryCompetitiveStore`, dan
+`FakeClock` (tanpa network dan tanpa database):
 
 - auth: register/login/profil, rotasi refresh, deteksi reuse token, logout.
 - session: satu sesi aktif, urutan action, konflik payload, gap, finish idempoten.
@@ -86,6 +89,11 @@ dan tanpa database):
 - tower: active chunk, revisi stale, validasi chunk/rotasi, akses non-owner.
 - idempotency: replay, body berbeda → 409, tidak ada duplikasi skor.
 - kontrak: envelope, request id, 404, validasi, cookie HttpOnly.
+- quiz (D5): jawaban tidak bocor, benar/salah, token sekali pakai, attempt
+  kedaluwarsa, limit per jam, anti-repeat soal, kepemilikan attempt.
+- challenge (D5): token sekali pakai & terikat owner, cooldown target, limit
+  harian, expiry inbox, idempotensi create/ack, pagination inbox, event hanya ke
+  pihak berhak, personal best tidak tersentuh, ack paralel hanya menang sekali.
 
 Tes integrasi PostgreSQL (opsional, butuh DB):
 
@@ -195,8 +203,10 @@ scripts/             smoke test PowerShell
 5. **Satu sesi aktif per pemain** adalah usulan awal kontrak; sesi harus
    di-finish/expire sebelum membuat sesi baru.
 6. **Snapshot bukan bukti skor.** Snapshot hanya untuk tampilan active chunk.
-7. **Endpoint D5 tidak ada di sini**: quiz, challenge, power-up, event, reward,
-   realtime ticket, WebSocket. Jangan menganggapnya sudah berjalan.
+7. **D5 baru sebagian**: quiz + challenge sudah ada, tetapi power-up, event,
+   reward, realtime ticket, dan WebSocket belum. Batas kuota quiz/challenge
+   masih cek-then-write di memori; adapter Prisma yang atomik belum dibuat.
+   Lihat [`docs/HANDOFF-D5.md`](docs/HANDOFF-D5.md).
 8. **Tes DB/migrasi belum dijalankan di lingkungan ini** karena tidak ada
    PostgreSQL/Docker; jalankan `npm run test:integration` setelah DB tersedia.
 9. **`rulesetId=standard` v1.0.0** adalah satu-satunya ruleset terdaftar. Ruleset

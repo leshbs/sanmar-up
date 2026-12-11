@@ -12,6 +12,9 @@ import {
 import { buildApp } from '../src/app.js';
 import { FakeClock } from '../src/clock.js';
 import { loadConfig, type AppConfig } from '../src/config.js';
+import { MemoryEventTransport } from '../src/events/transport.js';
+import { QUIZ_BANK } from '../src/modules/quiz/bank.js';
+import { MemoryCompetitiveStore } from '../src/store/memory-competitive.js';
 import { MemoryStore } from '../src/store/memory.js';
 
 export const TEST_START = new Date('2026-01-01T12:00:00.000Z');
@@ -19,6 +22,8 @@ export const TEST_START = new Date('2026-01-01T12:00:00.000Z');
 export type TestContext = {
   app: FastifyInstance;
   store: MemoryStore;
+  competitiveStore: MemoryCompetitiveStore;
+  events: MemoryEventTransport;
   clock: FakeClock;
   config: AppConfig;
 };
@@ -35,9 +40,11 @@ export async function createTestContext(clock = new FakeClock(TEST_START)): Prom
     IDEMPOTENCY_TTL_SEC: '86400',
   });
   const store = new MemoryStore();
-  const app = await buildApp({ config, store, clock });
+  const competitiveStore = new MemoryCompetitiveStore(QUIZ_BANK);
+  const events = new MemoryEventTransport();
+  const app = await buildApp({ config, store, clock, competitiveStore, events });
   await app.ready();
-  return { app, store, clock, config };
+  return { app, store, competitiveStore, events, clock, config };
 }
 
 export function extractRefreshCookie(response: LightMyRequestResponse): string {
