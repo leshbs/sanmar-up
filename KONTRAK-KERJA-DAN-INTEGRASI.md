@@ -4,6 +4,8 @@
 **Acuan:** [SANMAR UP PRD.md](SANMAR%20UP%20PRD.md), versi 1.0  
 **Cakupan:** kesepakatan teknis dan cara kerja lima developer, bukan kontrak hukum atau ketenagakerjaan.
 
+Daftar tugas per developer: [Jobdesk dan To-do List](JOBDESK-DAN-TODO.md).
+
 Dokumen ini menetapkan bahasa bersama agar pekerjaan dapat berjalan paralel. Aturan yang disebut **PRD final** mengikuti keputusan PRD; aturan **usulan awal** adalah titik mulai yang dapat diubah melalui proses perubahan kontrak. Tidak ada konfigurasi yang dianggap sudah diterapkan pada GitHub atau server hanya karena ditulis di sini.
 
 ## 1. Prinsip dan prioritas
