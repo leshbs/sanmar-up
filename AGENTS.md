@@ -25,6 +25,8 @@ npm install
 npm run typecheck     # shared + server + client
 npm run build
 npm test              # 71 tes backend (D4 + D5), in-memory, tanpa DB
+npm test -w @sanmar/client  # 78 tes klien (engine D2, efek D5, socket)
+npm run test:online -w @sanmar/client  # end-to-end klien -> server buildApp
 ```
 
 Smoke test end-to-end (butuh server jalan di terminal lain):

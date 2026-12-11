@@ -184,7 +184,7 @@ P0 adalah fondasi gameplay, P1 adalah kompetisi online dasar, dan P2 adalah inte
 - [ ] Implementasikan pemilihan target dari leaderboard serta penggunaan snapshot active chunk.
 - [x] Validasi challenge, target, cooldown, shield, batas pemakaian, expiry, dan stacking secara transaksional. *(stacking masih terbuka dengan D2)*
 - [x] Simpan challenge untuk target offline; sediakan inbox dan acknowledgement idempoten.
-- [ ] Koordinasikan penerapan efek sementara dengan D2 dan tampilannya dengan D3; jangan mengubah personal best atau skor verified.
+- [x] Koordinasikan penerapan efek sementara dengan D2 dan tampilannya dengan D3; jangan mengubah personal best atau skor verified. *(jembatan `client/src/game/effects.ts` + `D2Adapter.applyEffect()` sudah ada di klien; tampilan detail masih D3)*
 - [x] Dokumentasikan batas jaminan pemulihan jika client crash sebelum acknowledgement.
 
 ### P2 — Power-up, event, reward, dan realtime
@@ -192,8 +192,8 @@ P0 adalah fondasi gameplay, P1 adalah kompetisi online dasar, dan P2 adalah inte
 - [x] Implementasikan inventori, aktivasi power-up, durasi, cooldown, batas penggunaan, dan validasi transaksi.
 - [x] Implementasikan konfigurasi event dari server. *(event dengan modifier gameplay belum ada: butuh ruleset/leaderboard terpisah dari D2 + D4)*
 - [x] Implementasikan reward dan klaim idempoten tanpa keunggulan fisika permanen.
-- [x] Implementasikan notifikasi dan `SocketClient` sesuai kontrak event serta otorisasi penerima. *(server: selesai; `SocketClient.ts` di sisi klien belum)*
-- [x] Implementasikan autentikasi koneksi, reconnect, deduplikasi event, dan pengambilan ulang data melalui HTTP. *(server: auth + at-most-once; reconnect/dedupe di klien belum)*
+- [x] Implementasikan notifikasi dan `SocketClient` sesuai kontrak event serta otorisasi penerima. *(`client/src/online/SocketClient.ts` + method D5 di `ApiClient`)*
+- [x] Implementasikan autentikasi koneksi, reconnect, deduplikasi event, dan pengambilan ulang data melalui HTTP. *(tiket sekali pakai, reconnect berjeda, dedupe `eventId`, hook `onReconnect` untuk refetch)*
 - [x] Pastikan event realtime tidak membocorkan data privat dan tidak bergantung pada pengiriman exactly-once.
 
 ### Pengujian dan integrasi

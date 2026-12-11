@@ -18,7 +18,9 @@ kontrak, kontrak menang.
 | Power-up (`GET /api/powerups`, inventory, activate) | selesai (katalog di kode) |
 | Event + reward (`GET /api/events`, `GET /api/rewards`, claim) | selesai — baru event **cosmetic/competitive** |
 | `PrismaCompetitiveStore` (PostgreSQL, transaksi serializable) | selesai (tes integrasi opsional) |
-| Efek gameplay memakai challenge (D2) | **belum** — menunggu D2 + kalibrasi |
+| Efek gameplay memakai challenge (D2) | selesai di klien (`client/src/game/effects.ts` + `D2Adapter`) |
+| Klien: `ApiClient` D5 + `SocketClient` | selesai (+ tes online end-to-end) |
+| Dokumentasi OpenAPI power-up/event/reward | selesai |
 
 Yang sudah berjalan hari ini: **quiz + challenge end-to-end di backend** pada
 kedua backend storage — `STORE=memory` (default) dan `STORE=prisma`
@@ -224,6 +226,12 @@ server/test/competitive-helpers.ts     helper mint token/create/ack/inbox
 server/test/realtime.test.ts           6 tes tiket + handshake socket
 server/test/powerups.test.ts           5 tes katalog, inventory, cooldown, kuota
 server/test/events.test.ts             4 tes event katalog, status reward, claim idempoten
+client/src/game/effects.ts             DTO D5 -> AuthorizedEffect D2 (challenge, power-up)
+client/src/online/SocketClient.ts      tiket -> socket, reconnect, dedupe eventId
+client/test/effects-integration.test.ts 7 tes efek challenge/power-up -> engine D2
+client/test/socket-client.test.ts      7 tes handshake, dedupe, reconnect, close code
+client/test-online.mjs                 tes end-to-end klien: auth s/d quiz/challenge/
+                                       power-up/reward + handshake socket sungguhan
 ```
 
 ## Cara jalan & verifikasi
@@ -264,6 +272,29 @@ lebih dulu. Tes integrasi otomatis *skip* kalau `DATABASE_URL` tidak di-set.
 - `prisma validate` + `prisma migrate diff` bersih terhadap schema lama
   (diff hanya berisi tabel/enum/index/FK baru).
 
+## Sisi klien (D5): efek gameplay + realtime
+
+Tiga file baru memindahkan data server ke gameplay tanpa menyalin DTO:
+
+```text
+client/src/game/effects.ts        ChallengeEffectDto -> AuthorizedEffect (D2),
+                                  PowerUpActivation -> AuthorizedEffect
+client/src/game/GameplayPort.ts   + applyEffect(effect) / supportsEffect(kind)
+client/src/game/D2Adapter.ts      jembatan ke GameplayEngine.applyAuthorizedEffect
+client/src/game/FakeGameplay.ts   efek hanya diterima/ditolak, tanpa fisika
+client/src/online/SocketClient.ts tiket -> socket, reconnect, dedupe eventId
+client/src/main.ts                applyEffectToGame() untuk game yang sedang jalan
+```
+
+- Efek baru berlaku saat `applied`; `challengeEffectInput()` mengembalikan `null`
+  selama `pending`/`declined` karena `expiresAt` masih `null`.
+- `effectId` yang sama dikembalikan `ALREADY_APPLIED`, jadi ack ganda atau
+  refetch tidak menggandakan efek.
+- Kind yang belum dipetakan D2 (`magnet`, `special_block`, `precision_drop`)
+  menghasilkan `UNSUPPORTED` dari `supportsEffect`, bukan efek karangan.
+- `SocketClient` memakai `onReconnect` untuk refetch; event tidak pernah
+  dianggap state, jadi frame yang terlewat tidak merusak apa pun.
+
 ## Follow-up berikutnya (prioritas)
 
 Pembaruan workspace: `HttpApiClient` sekarang menyediakan method quiz,
@@ -271,16 +302,16 @@ challenge, tiket realtime, power-up, event, dan reward. `SocketClient` meminta
 tiket baru saat reconnect, membatasi cache deduplikasi, dan memanggil `onReady`
 untuk rekonsiliasi HTTP pada setiap koneksi. Pemanggil harus menghentikannya
 saat logout/pergantian akun, memuat ulang inbox pada `onReady`, dan memasangnya
-di UI; adapter ini belum menerapkan efek gameplay. Operasi create/ack challenge
-di `createOnlineOperations` mempertahankan key dan payload saat retry. Jalankan
-`npm run test:competitive-client -w @sanmar/client` untuk uji adapter.
+di UI; adapter ini belum menerapkan efek gameplay.
 
 Belum ada perubahan pada penyimpanan power-up/reward: klaim power-up masih tidak
 menambah inventory dan kedua store tetap memory-only di mode Prisma. Jangan
 memakai respons claim sebagai bukti stok bertambah. Tanggal katalog Januari 2026
 telah lewat dan harus ditentukan bersama tim sebelum playtest.
 
-1. ~~WebSocket + `POST /api/realtime/ticket`~~ — **selesai**. Sisa pekerjaan:
+1. ~~WebSocket + `POST /api/realtime/ticket`~~ — **selesai**, termasuk klien
+   `client/src/online/SocketClient.ts` (tiket baru saat reconnect, dedupe
+   `eventId` berbatas, `onReconnect` untuk refetch HTTP). Sisa pekerjaan:
    integrasi `SocketClient.ts` ke UI D3 (termasuk refetch saat reconnect), dan
    adapter WS untuk publikasi leaderboard/tower jika D4 mau memakainya.
 2. ~~Power-up~~ — **selesai**. Sisa pekerjaan: efek gameplay-nya (D2) dan
@@ -308,20 +339,32 @@ telah lewat dan harus ditentukan bersama tim sebelum playtest.
 
 ## Catatan untuk developer lain
 
-- **D3**: power-up dan event/reward sudah bisa dipakai dari UI:
-  `GET /api/powerups`, `GET /api/powerups/me/inventory`,
-  `POST /api/powerups/:id/activate`, `GET /api/events`, `GET /api/rewards`,
-  `POST /api/rewards/:id/claim`. Method tersedia di
-  `client/src/services/ApiClient.ts`; mock harus mengikuti interface yang sama.
-- **D3**: gunakan tipe dari `@sanmar/shared`, jangan menyalin DTO. Socket sudah
-  ada: `POST /api/realtime/ticket` lalu `ws://<host>/api/realtime` dengan pesan
-  pertama `{ type: 'auth', ticket }`; siapkan reconnect dan dedupe `eventId`
-  karena pengiriman at-most-once. Polling `GET /api/challenges/inbox` tetap
-  aman sebagai fallback. `correct` sengaja `null` sebelum dijawab, jadi jangan
-  mengevaluasi jawaban di klien.
+- **D3**: semua jalur D5 sudah ada di `client/src/services/ApiClient.ts`:
+  `startQuizAttempt`, `answerQuizAttempt`, `listChallengeInbox`, `getChallenge`,
+  `createChallenge`, `ackChallenge`, `listPowerUps`, `getPowerUp`,
+  `getPowerUpInventory`, `activatePowerUp`, `listEvents`, `getEvent`,
+  `listRewards`, `claimReward`, `createSocketTicket`. Pakai itu (dan
+  `createOnlineOperations` untuk mutation ber-idempotency) — jangan buat jalur
+  fetch sendiri, supaya mock dan implementasi nyata tidak berbeda. Mock harus
+  mengikuti interface `ApiClient` yang sama.
+- **D3**: gunakan tipe dari `@sanmar/shared`, jangan menyalin DTO. Untuk realtime
+  pakai `SocketClient` (`client/src/online/SocketClient.ts`):
+  `new SocketClient({ url: 'ws://<host>/api/realtime', tickets: api, onEvent })`,
+  lalu `connect()`. Reconnect dan dedupe `eventId` sudah diurus; isi
+  `onReconnect` dengan refetch HTTP. Polling tetap aman sebagai fallback.
+  `correct` sengaja `null` sebelum dijawab, jadi jangan mengevaluasi jawaban di
+  klien.
+- **D3**: `activatePowerUp` mengembalikan 409 kalau masih ada power-up aktif
+  (termasuk yang sama) dan 429 kalau kuota 24 jam habis; ulangi dengan
+  `Idempotency-Key` yang sama saat retry, jangan membuat key baru.
 - **D2**: `ChallengeEffectDto` (`kind`, `magnitude`, `durationMs`,
   `startsAt`, `expiresAt`) adalah input resmi untuk efek gameplay. Jangan
-  mengarang efek di klien; minta perubahan katalog lewat issue kontrak.
+  mengarang efek di klien; minta perubahan katalog lewat issue kontrak. Jembatan
+  sudah ada di `client/src/game/effects.ts` + `D2Adapter.applyEffect()`, jadi
+  cukup mengubah `GameplayEngine` kalau mapping berubah. Kind yang belum
+  dipetakan (`magnet`, `special_block`, `precision_drop`) dilaporkan
+  `UNSUPPORTED` lewat `supportsEffect()` — beri tahu D5 kalau sudah didukung
+  supaya mapping klien ikut diubah.
 - **D4**: tidak ada perubahan pada modul/port milik D4. Wiring baru hanya
   `buildApp({ competitiveStore, events })` di `server/src/app.ts`;
   `buildApp` sekarang memakai `createCompetitiveStore(config)`, jadi mode
@@ -329,5 +372,6 @@ telah lewat dan harus ditentukan bersama tim sebelum playtest.
   tambahan.
 - **Semua**: adapter PostgreSQL **belum diverifikasi terhadap database nyata**
   di mesin pengembangan D5 (tidak ada PostgreSQL/Docker). Yang terverifikasi:
-  typecheck, build, 56 tes in-memory, `prisma validate`. Jalankan
-  `DATABASE_URL=... npm run test:integration` sebelum deploy.
+  typecheck, build, 71 tes backend in-memory, 78 tes klien (+ tes online
+  end-to-end lewat `app.inject` dan socket sungguhan), `prisma validate`.
+  Jalankan `DATABASE_URL=... npm run test:integration` sebelum deploy.

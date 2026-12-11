@@ -1,27 +1,39 @@
 import type {
+  AckChallengeOutcome,
   ActionInput,
   ActionsDto,
   ActiveSessionDto,
+  AnswerQuizAttemptDto,
   ApiFailure,
   ApiSuccess,
   AuthTokensDto,
+  ChallengeDto,
+  ChallengeStatus,
+  CreateChallengeDto,
   FinishSessionDto,
+  GameEventView,
+  InventoryItemDto,
   LeaderboardEntry,
   LeaderboardWindow,
   LoginDto,
   Page,
   PlayerProfileDto,
+  PowerUpActivationDto,
+  PowerUpDto,
+  PowerUpInventoryDto,
+  QuizAttemptDto,
+  QuizCategory,
+  QuizOptionIndex,
   RegisterDto,
   RegisterResultDto,
+  RewardClaimDto,
+  RewardDto,
   ScoreDto,
   SessionDto,
+  SocketTicketDto,
   SubmitScoreDto,
   TowerSnapshot,
   TowerSnapshotInput,
-  QuizCategory, QuizOptionIndex, QuizAttemptDto, AnswerQuizAttemptDto,
-  ChallengeDto, ChallengeStatus, CreateChallengeDto, AckChallengeOutcome,
-  SocketTicketDto, PowerUpDto, PowerUpInventoryDto, PowerUpActivationDto,
-  GameEventView, RewardDto, RewardClaimDto,
 } from '@sanmar/shared';
 import { API_VERSION } from '@sanmar/shared';
 
@@ -30,9 +42,9 @@ import { API_VERSION } from '@sanmar/shared';
  * production adapter; D3 can swap in a MockApiClient with the same surface.
  */
 export interface ApiClient {
-  startQuizAttempt(category?: QuizCategory): Promise<ApiSuccess<QuizAttemptDto>>;
+  startQuizAttempt(category?: QuizCategory, idempotencyKey?: string): Promise<ApiSuccess<QuizAttemptDto>>;
   getQuizAttempt(id: string): Promise<ApiSuccess<QuizAttemptDto>>;
-  answerQuizAttempt(id: string, optionIndex: QuizOptionIndex): Promise<ApiSuccess<AnswerQuizAttemptDto>>;
+  answerQuizAttempt(id: string, optionIndex: QuizOptionIndex, idempotencyKey?: string): Promise<ApiSuccess<AnswerQuizAttemptDto>>;
   createChallenge(input: CreateChallengeDto, idempotencyKey?: string): Promise<ApiSuccess<ChallengeDto>>;
   getChallengeInbox(params?: { status?: ChallengeStatus; cursor?: string; limit?: number }): Promise<ApiSuccess<Page<ChallengeDto>>>;
   getChallenge(id: string): Promise<ApiSuccess<ChallengeDto>>;
@@ -41,11 +53,11 @@ export interface ApiClient {
   listPowerUps(): Promise<ApiSuccess<{ items: PowerUpDto[] }>>;
   getPowerUp(id: string): Promise<ApiSuccess<PowerUpDto>>;
   getPowerUpInventory(): Promise<ApiSuccess<PowerUpInventoryDto>>;
-  activatePowerUp(id: string): Promise<ApiSuccess<PowerUpActivationDto>>;
+  activatePowerUp(id: string, idempotencyKey?: string): Promise<ApiSuccess<PowerUpActivationDto>>;
   listEvents(): Promise<ApiSuccess<{ items: GameEventView[] }>>;
   getEvent(id: string): Promise<ApiSuccess<GameEventView>>;
   listRewards(): Promise<ApiSuccess<{ items: RewardDto[] }>>;
-  claimReward(id: string): Promise<ApiSuccess<RewardClaimDto>>;
+  claimReward(id: string, idempotencyKey?: string): Promise<ApiSuccess<RewardClaimDto>>;
   register(input: RegisterDto): Promise<ApiSuccess<RegisterResultDto>>;
   login(input: LoginDto): Promise<ApiSuccess<AuthTokensDto>>;
   refresh(): Promise<ApiSuccess<AuthTokensDto>>;
@@ -93,6 +105,13 @@ export interface ApiClient {
     window?: LeaderboardWindow;
     rulesetId?: string;
   }): Promise<ApiSuccess<{ entry: LeaderboardEntry | null }>>;
+
+  /** Claiming twice returns the same answer, never a second reward. */
+  claimReward(
+    rewardId: string,
+    idempotencyKey?: string,
+  ): Promise<ApiSuccess<RewardClaimDto>>;
+  register(input: RegisterDto): Promise<ApiSuccess<RegisterResultDto>>;
 }
 
 export class ApiClientError extends Error {
@@ -140,8 +159,8 @@ export class HttpApiClient implements ApiClient {
     this.onTokens = options.onTokens ?? (() => undefined);
   }
 
-  startQuizAttempt(category?: QuizCategory): Promise<ApiSuccess<QuizAttemptDto>> {
-    return this.request('POST', '/api/quiz/attempts', { body: category ? { category } : {} });
+  startQuizAttempt(category?: QuizCategory, idempotencyKey?: string): Promise<ApiSuccess<QuizAttemptDto>> {
+    return this.request('POST', '/api/quiz/attempts', { body: category ? { category } : {}, idempotencyKey });
   }
   getQuizAttempt(id: string): Promise<ApiSuccess<QuizAttemptDto>> {
     return this.request('GET', `/api/quiz/attempts/${encodeURIComponent(id)}`);
@@ -164,6 +183,9 @@ export class HttpApiClient implements ApiClient {
   createSocketTicket(): Promise<ApiSuccess<SocketTicketDto>> {
     return this.request('POST', '/api/realtime/ticket');
   }
+
+  /* ---------------- Power-ups (D5) ---------------- */
+  /** `auth: false`: the catalog is public, so it also renders before login. */
   listPowerUps(): Promise<ApiSuccess<{ items: PowerUpDto[] }>> {
     return this.request('GET', '/api/powerups', { auth: false });
   }
@@ -173,9 +195,12 @@ export class HttpApiClient implements ApiClient {
   getPowerUpInventory(): Promise<ApiSuccess<PowerUpInventoryDto>> {
     return this.request('GET', '/api/powerups/me/inventory');
   }
-  activatePowerUp(id: string): Promise<ApiSuccess<PowerUpActivationDto>> {
-    return this.request('POST', `/api/powerups/${encodeURIComponent(id)}/activate`);
+  /** 409 while a power-up is still running or cooling down, 429 when the daily quota is spent. */
+  activatePowerUp(id: string, idempotencyKey?: string): Promise<ApiSuccess<PowerUpActivationDto>> {
+    return this.request('POST', `/api/powerups/${encodeURIComponent(id)}/activate`, { idempotencyKey });
   }
+
+  /* ---------------- Events and rewards (D5) ---------------- */
   listEvents(): Promise<ApiSuccess<{ items: GameEventView[] }>> {
     return this.request('GET', '/api/events', { auth: false });
   }
@@ -185,8 +210,9 @@ export class HttpApiClient implements ApiClient {
   listRewards(): Promise<ApiSuccess<{ items: RewardDto[] }>> {
     return this.request('GET', '/api/rewards');
   }
-  claimReward(id: string): Promise<ApiSuccess<RewardClaimDto>> {
-    return this.request('POST', `/api/rewards/${encodeURIComponent(id)}/claim`);
+  /** Idempotent: replaying a claim returns the same reward, never a second one. */
+  claimReward(id: string, idempotencyKey?: string): Promise<ApiSuccess<RewardClaimDto>> {
+    return this.request('POST', `/api/rewards/${encodeURIComponent(id)}/claim`, { idempotencyKey });
   }
 
   private async request<T>(

@@ -467,6 +467,14 @@ export class GameplayEngine implements GameplayPort {
     );
   }
 
+/**
+   * Whether this engine can act on `kind`. Lets a caller hide or explain a
+   * power-up whose gameplay is not mapped yet instead of applying a no-op.
+   */
+  supportsEffectKind(kind: string): boolean {
+    return supportedEffectKinds().includes(kind);
+  }
+
   activateShield(durationMs: number): EffectResult {
     const now = this.now();
     const safeDuration = Math.max(1, durationMs);
@@ -922,6 +930,22 @@ function fail(reason: PhysicsFailureReason): PhysicsResult {
  * Effects in the same family write the same physics field, so stacking is
  * resolved per family rather than per raw string.
  */
+/** Same list `applyEffectKind` switches on; keep the two in sync. */
+function supportedEffectKinds(): readonly string[] {
+  return [
+    'gravity',
+    'gravity_modifier',
+    'stability',
+    'stabilizer',
+    'anchor',
+    'slow_motion',
+    'knockback',
+    'wobble',
+    'shield',
+    'preview',
+  ];
+}
+
 function effectFamily(kind: string): string {
   switch (kind) {
     case 'gravity':

@@ -3,7 +3,7 @@ import { buildApp } from '../server/dist/app.js';
 import { loadConfig } from '../server/dist/config.js';
 import { QUIZ_BANK } from '../server/dist/modules/quiz/bank.js';
 import { HttpApiClient } from './dist/services/ApiClient.js';
-import { SocketClient } from './dist/services/SocketClient.js';
+import { SocketClient } from './dist/online/SocketClient.js';
 import { createOnlineOperations } from './dist/online/operations.js';
 
 const app = await buildApp({ config: loadConfig({ NODE_ENV: 'test', STORE: 'memory', JWT_SECRET: 'test-secret', RATE_LIMIT_MAX: '100000' }) });

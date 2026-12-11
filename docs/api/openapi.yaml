@@ -726,6 +726,195 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '410': { $ref: '#/components/responses/Expired' }
 
+  /api/powerups:
+    get:
+      tags: [powerups]
+      summary: List the power-up catalog
+      description: |
+        The catalog is static: nine power-ups in three categories (`defensive`,
+        `assistance`, `event`). Durations here are the *catalog* values; the
+        ruleset may clamp what gameplay actually applies.
+      responses:
+        '200':
+          description: Power-up catalog.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: '#/components/schemas/PowerUp' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/powerups/{id}:
+    get:
+      tags: [powerups]
+      summary: Read one power-up from the catalog
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, pattern: '^puw_[a-z0-9_]+$' }
+      responses:
+        '200':
+          description: One power-up.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/PowerUp' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/powerups/me/inventory:
+    get:
+      tags: [powerups]
+      summary: Read this player's power-up inventory and running activation
+      description: |
+        `active` is the power-up whose effect window is currently open, or `null`.
+        The client renders its effect itself from `kind`, `startedAt` and
+        `expiresAt`; the server never pushes the effect into the game.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Inventory for the caller.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/PowerUpInventory' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /api/powerups/{id}/activate:
+    post:
+      tags: [powerups]
+      summary: Activate a power-up for this player
+      description: |
+        Creates a time-boxed activation. A second activation while one is
+        running is a 409, and the per-day usage limit is a 429; a retry must
+        therefore reuse the same `Idempotency-Key` instead of minting a new
+        one, otherwise it consumes a second activation.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, pattern: '^puw_[a-z0-9_]+$' }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: Activation created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/PowerUpActivation' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /api/events:
+    get:
+      tags: [events]
+      summary: List public game events (upcoming and active)
+      description: |
+        Ended events are hidden. `state` is computed by the server at read time,
+        so a client must not cache it across midnight.
+      responses:
+        '200':
+          description: Events with their state.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: '#/components/schemas/GameEvent' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+
+  /api/events/{id}:
+    get:
+      tags: [events]
+      summary: Read one game event
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+      responses:
+        '200':
+          description: One event.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/GameEvent' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/rewards:
+    get:
+      tags: [events]
+      summary: List the caller's rewards
+      description: |
+        `status` is `locked` (not claimable yet), `claimable` (inside the claim
+        window, which ends when the event ends) or `claimed`.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Rewards for the caller.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: '#/components/schemas/Reward' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /api/rewards/{id}/claim:
+    post:
+      tags: [events]
+      summary: Claim a reward
+      description: |
+        Claiming twice by the same player returns the same claim instead of
+        granting a second power-up. A reward outside its claim window is a 409.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RewardId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The claim, new or replayed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/RewardClaim' }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
   /api/realtime/ticket:
     post:
       tags: [realtime]
@@ -877,6 +1066,18 @@ components:
       name: id
       required: true
       schema: { type: string }
+    EventId:
+      in: path
+      name: id
+      required: true
+      description: Event id (`evt_<slug>`) or its slug.
+      schema: { type: string }
+    RewardId:
+      in: path
+      name: id
+      required: true
+      description: Public reward id, `rwd_<eventSlug>_<key>`.
+      schema: { type: string }
 
   schemas:
     PowerUp:
@@ -984,6 +1185,111 @@ components:
       properties:
         requestId: { type: string }
         apiVersion: { type: integer, enum: [1] }
+
+    PowerUp:
+      type: object
+      required: [powerUpId, kind, name, description, category, durationMs, cooldownMs, usageLimit]
+      properties:
+        powerUpId: { type: string, example: 'puw_shield' }
+        kind:
+          type: string
+          enum: [shield, stabilizer, anchor, magnet, slow_motion, preview, special_block, gravity_modifier, precision_drop]
+        name: { type: string }
+        description: { type: string }
+        category: { type: string, enum: [defensive, assistance, event] }
+        durationMs: { type: integer, minimum: 1 }
+        cooldownMs: { type: integer, minimum: 0 }
+        usageLimit: { type: integer, minimum: 1 }
+
+    InventoryItem:
+      type: object
+      required: [powerUpId, kind, quantity]
+      properties:
+        powerUpId: { type: string }
+        kind: { type: string }
+        quantity: { type: integer, minimum: 0 }
+
+    PowerUpInventory:
+      type: object
+      required: [items, active]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/InventoryItem' }
+        active:
+          nullable: true
+          description: The running activation, or null when nothing is running.
+          type: object
+          required: [activationId, powerUpId, kind, startedAt, expiresAt]
+          properties:
+            activationId: { type: string, example: 'pua_0123456789abcdef' }
+            powerUpId: { type: string }
+            kind: { type: string }
+            startedAt: { type: string, format: date-time }
+            expiresAt: { type: string, format: date-time }
+
+    PowerUpActivation:
+      type: object
+      required: [activationId, powerUp, startedAt, expiresAt, inventory]
+      properties:
+        activationId: { type: string }
+        powerUp: { $ref: '#/components/schemas/PowerUp' }
+        startedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        inventory: { $ref: '#/components/schemas/InventoryItem' }
+
+    Reward:
+      type: object
+      required: [rewardId, kind, status, powerUpKind, amount, claimableAt, claimedAt]
+      properties:
+        rewardId: { type: string, example: 'rwd_neon_night_login' }
+        kind: { type: string, enum: [powerup, cosmetic, badge] }
+        status: { type: string, enum: [locked, claimable, claimed] }
+        powerUpKind: { type: string, nullable: true }
+        amount: { type: integer, nullable: true }
+        claimableAt: { type: string, format: date-time }
+        claimedAt: { type: string, format: date-time, nullable: true }
+
+    RewardClaim:
+      type: object
+      required: [reward, powerUp]
+      properties:
+        reward: { $ref: '#/components/schemas/Reward' }
+        powerUp:
+          nullable: true
+          type: object
+          properties:
+            kind: { type: string }
+            amount: { type: integer }
+
+    GameEvent:
+      type: object
+      required: [eventId, slug, title, kind, rulesetId, startsAt, endsAt, modifiers, rewards, state]
+      properties:
+        eventId: { type: string, example: 'evt_neon_night' }
+        slug: { type: string }
+        title: { type: string }
+        kind: { type: string, enum: [cosmetic, gameplay, competitive] }
+        rulesetId: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        modifiers:
+          type: array
+          description: |
+            Gameplay modifiers are published but not applied to local gameplay:
+            they need a separate ruleset and leaderboard.
+          items:
+            type: object
+            properties:
+              kind: { type: string, enum: [gravity, block_distribution, special_block, duration] }
+              value: { type: number }
+        rewards:
+          type: array
+          items: { $ref: '#/components/schemas/Reward' }
+        state:
+          type: string
+          enum: [upcoming, active, ended]
+          description: Computed by the server at read time.
 
     SocketTicket:
       type: object

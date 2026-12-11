@@ -15,7 +15,7 @@
     "build": "tsc -p tsconfig.json && vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "typecheck:test": "tsc -p tsconfig.test.json",
-    "test": "tsx --test test/block-generator.test.ts test/game-rules.test.ts test/tower.test.ts test/chunk-manager.test.ts test/camera-manager.test.ts test/score-system.test.ts test/gameplay-engine.test.ts test/effects.test.ts test/fixtures.test.ts test/matter-physics.test.ts test/tetromino-collider.test.ts test/board.test.ts",
+    "test": "tsx --test test/block-generator.test.ts test/game-rules.test.ts test/tower.test.ts test/chunk-manager.test.ts test/camera-manager.test.ts test/score-system.test.ts test/gameplay-engine.test.ts test/effects.test.ts test/fixtures.test.ts test/matter-physics.test.ts test/tetromino-collider.test.ts test/board.test.ts test/effects-integration.test.ts test/socket-client.test.ts",
     "dev": "vite",
     "preview": "vite preview",
     "test:fake": "tsc -p tsconfig.json && node test-fake.mjs",
