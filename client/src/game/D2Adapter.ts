@@ -1,12 +1,12 @@
 import { GameplayEngine } from './GameplayEngine.js';
-import { FakePhysicsPort } from './testing/FakePhysicsPort.js';
+import { MatterPhysicsPort } from './MatterPhysicsPort.js';
 import { GameRules } from './rules/GameRules.js';
 import { CameraManager } from './camera/CameraManager.js';
 import type { GameplayPort, Result, View } from './GameplayPort.js';
 
 export class D2Adapter implements GameplayPort {
  private rules = new GameRules({boardLeftWorldPx:0,boardRightWorldPx:300,foundationTopY:570});
- private physics = new FakePhysicsPort(this.rules);
+ private physics = new MatterPhysicsPort(this.rules);
  private engine:GameplayEngine;
  private frame=0; private previous=0; private best=0;
  constructor(){
@@ -23,3 +23,4 @@ export class D2Adapter implements GameplayPort {
  rebuild():Result{if(this.engine.getView().state!=='rebuilding')return {ok:false,reason:'INVALID_STATE'};this.engine.rebuild();return {ok:true};}
  dispose(){cancelAnimationFrame(this.frame);this.engine.resetSession();}
 }
+

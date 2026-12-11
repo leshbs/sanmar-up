@@ -109,6 +109,32 @@ test('snapshot revision advances when the height changes', () => {
   assert.equal(snapshot.totalBlockCount, 1);
 });
 
+test('snapshot revision advances when blocks move without changing height', () => {
+  const { engine, physics } = createEngine();
+  engine.drop();
+  tickFor(engine, 1_500);
+  const before = engine.getSnapshotInput();
+  const block = physics.getBlocks().find((item) => item.phase === 'settled');
+  assert.ok(block);
+  physics.teleportBlock(block.id, { xWorldPx: block.xWorldPx + 5 });
+  engine.tick(16);
+  const after = engine.getSnapshotInput();
+  assert.equal(after.currentHeightM, before.currentHeightM);
+  assert.ok(after.clientRevision > before.clientRevision);
+  assert.notDeepEqual(after.activeChunk, before.activeChunk);
+});
+
+test('a stationary disconnected block times out instead of scoring', () => {
+  const { engine, physics } = createEngine();
+  engine.drop();
+  physics.setManualContactEdges([]);
+  tickFor(engine, 4_000);
+  assert.equal(engine.getView().state, 'rebuilding');
+  assert.equal(engine.getLastFailure(), 'SETTLE_TIMEOUT');
+  assert.equal(engine.getView().currentHeightM, 0);
+  assert.equal(engine.getView().localPersonalBestM, 0);
+});
+
 test('resetSession returns to a clean aiming state', () => {
   const { engine } = createEngine();
   engine.drop();
