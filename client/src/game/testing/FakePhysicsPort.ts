@@ -176,7 +176,6 @@ export class FakePhysicsPort implements PhysicsPort, PhysicsModifierPort {
 
     this.timeMs += fixedDeltaMs;
     const deltaSeconds = fixedDeltaMs / 1_000;
-    const toRemove: string[] = [];
 
     for (const block of this.blocks.values()) {
       if (block.phase !== 'falling') continue;
@@ -209,12 +208,8 @@ export class FakePhysicsPort implements PhysicsPort, PhysicsModifierPort {
         continue;
       }
 
-      if (bottomY > this.outOfBoundsBottomY) {
-        toRemove.push(block.id);
-      }
     }
 
-    this.removeBlocks(toRemove);
   }
 
   getBlocks(): readonly PhysicsBlock[] {

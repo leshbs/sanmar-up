@@ -50,7 +50,8 @@ export class GameScene extends Phaser.Scene {
   }
   this.blocks.removeAll(true);
   for (const block of [...v.blocks, ...(v.activeBlock ? [v.activeBlock] : [])]) {
-   if (block.yWorldPx < v.camera.topWorldPx - 150 || block.yWorldPx > v.camera.topWorldPx + 750) continue;
+   const rotatedHeight = getShapeWorldSize(block.type, block.rotationDeg, v.cellSizeWorldPx).heightWorldPx;
+   if (block.yWorldPx + rotatedHeight / 2 < v.camera.topWorldPx || block.yWorldPx - rotatedHeight / 2 > v.camera.topWorldPx + v.camera.heightWorldPx) continue;
    const cells = SHAPES[block.type];
    const width = (Math.max(...cells.map(c => c[0])) + 1) * v.cellSizeWorldPx;
    const height = (Math.max(...cells.map(c => c[1])) + 1) * v.cellSizeWorldPx;

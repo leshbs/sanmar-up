@@ -8,4 +8,4 @@ export type Result = { ok: true } | { ok: false; reason: 'INVALID_STATE' | 'OUT_
 export type EffectOutcome = 'APPLIED' | 'ALREADY_APPLIED' | 'EXPIRED' | 'INVALID_STATE' | 'UNSUPPORTED' | 'IGNORED';
 export type { ChallengeEffectKind };
 export interface ChallengeEffect { effectId: string; kind: string; magnitude: number; durationMs: number; startsAt?: string | null; expiresAt: string | null }
-export interface GameplayPort { getView(): View; applyEffect(effect: ChallengeEffect): EffectOutcome; supportsEffect(kind: string): boolean; moveTo(xWorldPx: number): Result; rotate(): Result; drop(): Result; pause(): Result; resume(): Result; resumeAfterQuiz(): boolean; rebuild(): Result; subscribe(listener: (view: View) => void): () => void; dispose(): void }
+export interface GameplayPort { getView(): View; applyEffect(effect: ChallengeEffect): EffectOutcome; supportsEffect(kind: string): boolean; moveTo(xWorldPx: number): Result; rotate(): Result; drop(): Result; pause(): Result; resume(): Result; resumeAfterQuiz(): boolean; restart(): void; rebuild(): Result; subscribe(listener: (view: View) => void): () => void; dispose(): void }

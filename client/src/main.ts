@@ -54,7 +54,7 @@ function render(v:View) {
   overlay.classList.remove('hidden');
   overlay.innerHTML=`<div class="dialog"><h2>Nyawa habis</h2><p>Jawab quiz untuk melanjutkan atau mulai lagi dari awal.</p><button id="continue-quiz" class="secondary">Jawab quiz</button><button id="restart" class="primary">Mulai dari awal</button><button id="menu" class="text-button">Kembali ke menu</button></div>`;
   el('#continue-quiz').onclick=()=>{continueQuiz??=new ContinueQuizScreen(overlay,()=>{const resumed=port?.resumeAfterQuiz()??false;if(resumed)continueQuiz=undefined;return resumed;},()=>{overlay.dataset.screen='';if(lastView)render(lastView);});void continueQuiz.open();};
-  el('#restart').onclick=()=>{continueQuiz?.dispose();continueQuiz=undefined;pointerControls?.dispose();pointerControls=undefined;holding=false;unsubscribe?.();port?.dispose();game?.destroy(true);unsubscribe=undefined;port=undefined;game=undefined;gameplay=undefined;lastView=undefined;start();};
+  el('#restart').onclick=()=>{continueQuiz?.dispose();continueQuiz=undefined;port?.restart();};
   el('#menu').onclick=menu;
  } else overlay.classList.add('hidden');
 }

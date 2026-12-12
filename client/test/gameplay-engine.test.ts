@@ -203,22 +203,17 @@ test('blocked spawn retries automatically without consuming extra block types', 
   assert.deepEqual(engine.getGeneratorState(), generatorState);
 });
 
-test('an active block leaving the board fades while the next block spawns', () => {
+test('a block below the fall boundary is removed and the next block spawns', () => {
   const { engine, physics } = createEngine();
   const id = engine.getView().activeBlock!.id;
   engine.drop();
-  physics.teleportBlock(id, { xWorldPx: -200, phase: 'falling' });
+  physics.teleportBlock(id, { xWorldPx: -200, topYWorldPx: 901, phase: 'falling' });
   engine.tick(1);
   assert.equal(engine.getLastFailure(), null);
   assert.equal(engine.getView().state, 'aiming');
   assert.equal(engine.getView().livesRemaining, 2);
   assert.notEqual(engine.getView().activeBlock?.id, id);
   assert.equal(physics.getBlock(id), undefined);
-  assert.equal(engine.getDepartingBlocks()[0]?.opacity, 1);
-  engine.tick(250);
-  assert.equal(engine.getDepartingBlocks()[0]?.opacity, 0.5);
-  engine.tick(250);
-  assert.equal(engine.getDepartingBlocks().length, 0);
 });
 
 test('three lost blocks stop the simulation and restart resets lives', () => {
@@ -227,7 +222,7 @@ test('three lost blocks stop the simulation and restart resets lives', () => {
   for (let remaining = 2; remaining >= 0; remaining--) {
     const id = engine.getView().activeBlock!.id;
     assert.equal(engine.drop().ok, true);
-    physics.teleportBlock(id, { xWorldPx: -200, phase: 'falling' });
+    physics.teleportBlock(id, { xWorldPx: -200, topYWorldPx: 901, phase: 'falling' });
     engine.tick(1);
     assert.equal(engine.getView().livesRemaining, remaining);
   }
@@ -247,12 +242,45 @@ test('three lost blocks stop the simulation and restart resets lives', () => {
 
 test('multiple departures in one tick count as one life', () => {
   const { engine, physics } = createEngine();
-  physics.addSettledBlock({ id: 'lost-one', type: 'O', xWorldPx: -200, topYWorldPx: 400 });
-  physics.addSettledBlock({ id: 'lost-two', type: 'O', xWorldPx: -200, topYWorldPx: 400 });
+  physics.addSettledBlock({ id: 'lost-one', type: 'O', xWorldPx: -200, topYWorldPx: 901 });
+  physics.addSettledBlock({ id: 'lost-two', type: 'O', xWorldPx: -200, topYWorldPx: 901 });
   engine.tick(1);
   assert.equal(engine.getView().livesRemaining, 2);
   engine.tick(1);
   assert.equal(engine.getView().livesRemaining, 2);
+});
+
+test('sideways motion and jitter above the world boundary do not cost a life', () => {
+  const { engine, physics, rules } = createEngine();
+  physics.addSettledBlock({ id: 'moving', type: 'O', xWorldPx: -200, topYWorldPx: rules.config.foundationTopY - 40 });
+  engine.tick(1);
+  assert.equal(engine.getView().livesRemaining, 3);
+  assert.ok(physics.getBlock('moving'));
+  physics.teleportBlock('moving', { topYWorldPx: rules.config.foundationTopY + 301, phase: 'falling' });
+  engine.tick(1);
+  assert.equal(engine.getView().livesRemaining, 2);
+  assert.equal(physics.getBlock('moving'), undefined);
+  engine.tick(1);
+  assert.equal(engine.getView().livesRemaining, 2);
+});
+
+test('a missing physics object alone does not count as a fall', () => {
+  const { engine, physics } = createEngine();
+  engine.drop();
+  physics.removeBlocks([engine.activeBlockIdValue!]);
+  engine.tick(20);
+  assert.equal(engine.getView().livesRemaining, 3);
+});
+
+test('spawn uses a connected moving tower peak rather than the camera or stable score', () => {
+  const { engine, physics } = createEngine();
+  physics.addSettledBlock({ id: 'moving-top', type: 'O', xWorldPx: 200, topYWorldPx: 100 });
+  physics.setBlockPhase('moving-top', 'falling');
+  physics.setManualContactEdges([{ a: 'foundation', b: 'moving-top' }]);
+  engine.drop();
+  tickFor(engine, 3100);
+  assert.ok(engine.getView().activeBlock);
+  assert.ok(engine.getView().activeBlock!.yWorldPx < 100 - engine.rules.config.spawnClearanceWorldPx);
 });
 
 test('quiz continuation restores one life while preserving the standing tower and best', () => {
@@ -265,7 +293,7 @@ test('quiz continuation restores one life while preserving the standing tower an
   for (let i = 0; i < 3; i++) {
     const id = engine.getView().activeBlock!.id;
     assert.equal(engine.drop().ok, true);
-    physics.teleportBlock(id, { xWorldPx: -200, phase: 'falling' });
+    physics.teleportBlock(id, { xWorldPx: -200, topYWorldPx: 901, phase: 'falling' });
     engine.tick(1);
   }
   assert.equal(engine.getView().state, 'gameover');
@@ -287,7 +315,7 @@ test('quiz continuation restores one life while preserving the standing tower an
 test('quiz continuation preserves an aiming block when a different block causes game over', () => {
   const { engine, physics } = createEngine();
   for (let i = 0; i < 3; i++) {
-    physics.addSettledBlock({ id: `lost-${i}`, type: 'O', xWorldPx: -200, topYWorldPx: 400 });
+    physics.addSettledBlock({ id: `lost-${i}`, type: 'O', xWorldPx: -200, topYWorldPx: 901 });
     engine.tick(1);
   }
   const before = engine.getView().activeBlock;
@@ -307,7 +335,7 @@ test('losing a block outside the board preserves the existing tower and best', (
   const before = engine.getView();
   const id = before.activeBlock!.id;
   engine.drop();
-  physics.teleportBlock(id, { xWorldPx: -200, phase: 'falling' });
+  physics.teleportBlock(id, { xWorldPx: -200, topYWorldPx: 901, phase: 'falling' });
   engine.tick(1);
   assert.equal(engine.getView().state, 'aiming');
   assert.notEqual(engine.getView().activeBlock?.id, id);

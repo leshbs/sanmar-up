@@ -10,7 +10,7 @@ const BASE_MS = 1000 / 60;
 
 /** Standalone Matter engine: D2 alone advances it via step(). */
 export class MatterPhysicsPort implements PhysicsPort, PhysicsModifierPort {
-  private readonly engine = Engine.create({ enableSleeping: false });
+  private readonly engine = Engine.create({ enableSleeping: false, positionIterations: 10, velocityIterations: 10 });
   private readonly foundation: Matter.Body;
   private readonly entries = new Map<string, Entry>();
   private gravityMultiplier = 1;
@@ -49,7 +49,10 @@ export class MatterPhysicsPort implements PhysicsPort, PhysicsModifierPort {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return fail('OUT_OF_BOUNDS');
     const cell = this.rules.config.cellSizeWorldPx, bounds = getShapeBounds(type);
     const parts = SHAPE_CELLS[type].map(([col, row]) => Bodies.rectangle(x + (col + 0.5 - bounds.centerCol) * cell, y + (row + 0.5 - bounds.centerRow) * cell, cell, cell));
-    const body = Body.create({ parts, friction: 0.8, frictionStatic: 1, restitution: 0, frictionAir: 0.01, slop: 0.05 });
+    const body = Body.create({ parts, friction: 0.8, frictionStatic: 1, restitution: 0, frictionAir: 0.03, slop: 0.05 });
+    // A little rotational inertia makes narrow towers forgiving without
+    // freezing their movement when the tower is pushed or poorly supported.
+    Body.setInertia(body, body.inertia * 4);
     const entry: Entry = { id, type, body, phase: 'aiming', offset: { x: body.position.x - x, y: body.position.y - y }, stableMs: 0 };
     const result = this.validate(entry);
     if (result.ok) this.entries.set(id, entry);
@@ -91,9 +94,10 @@ export class MatterPhysicsPort implements PhysicsPort, PhysicsModifierPort {
     for (const entry of this.entries.values()) {
       if (entry.phase === 'aiming') continue;
       const b = entry.body, c = this.rules.config;
-      if (b.bounds.min.y > c.foundationTopY + 300) { this.removeBlocks([entry.id]); continue; }
-      const moving = Body.getSpeed(b) * 1000 / BASE_MS > c.settleLinearSpeedThreshold || Math.abs(Body.getAngularSpeed(b)) * 180 / Math.PI * 1000 / BASE_MS > c.settleAngularSpeedThreshold;
       const touching = contacts.some(e => e.a === entry.id || e.b === entry.id);
+      // Damp contact wobble without locking rotation or preventing a real fall.
+      if (touching) Body.setAngularVelocity(b, b.angularVelocity * Math.pow(0.45, ms / BASE_MS));
+      const moving = Body.getSpeed(b) * 1000 / BASE_MS > c.settleLinearSpeedThreshold || Math.abs(Body.getAngularSpeed(b)) * 180 / Math.PI * 1000 / BASE_MS > c.settleAngularSpeedThreshold;
       entry.stableMs = !moving && touching ? entry.stableMs + ms : 0;
       entry.phase = entry.stableMs >= c.settleDurationMs ? 'settled' : 'falling';
     }

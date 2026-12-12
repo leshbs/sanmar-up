@@ -27,6 +27,7 @@
 
 .inline-icon{width:32px;height:32px;vertical-align:middle}.dialog-icon{width:64px;height:64px;object-fit:contain}
 .game-shell .controls{display:flex;justify-content:center}.game-shell .controls button{width:76px}#arena{touch-action:none}.next{pointer-events:none}
+.game-shell{height:auto;min-height:100dvh}.game-shell .arena-wrap{flex:none;align-self:center;width:min(100%,450px,max(180px,calc((100dvh - 270px) * 2 / 3)));aspect-ratio:2/3}.game-shell .controls [data-action="rotate"]{background-image:url("/assets/ui/03_rotate_cw_normal.png")}.game-shell .controls [data-action="rotate"]:active:not(:disabled){background-image:url("/assets/ui/03_rotate_cw_pressed.png")}.game-shell .controls [data-action="rotate"]:focus-visible{background-image:url("/assets/ui/03_rotate_cw_focus.png")}.game-shell .controls [data-action="rotate"]:disabled{background-image:url("/assets/ui/03_rotate_cw_disabled.png")}
 .section-heading{display:flex;align-items:center;gap:10px}.section-icon{width:36px;height:36px;flex:none}
 
 .overlay{overflow:auto}.quiz-dialog{max-height:100%;overflow:auto}.dialog label{display:block;text-align:left;font-weight:700;margin:10px 0}.dialog input{display:block;width:100%;min-height:44px;padding:8px;border:2px solid #bcd4ba;border-radius:10px;font:inherit}.quiz-dialog .secondary{margin-top:6px;min-height:44px}

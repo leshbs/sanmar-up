@@ -84,6 +84,8 @@ type DepartingBlock = { block: PhysicsBlock; elapsedMs: number };
 const DEPARTURE_DURATION_MS = 500;
 
 const CHALLENGE_KINDS: ReadonlySet<string> = new Set(CHALLENGE_EFFECT_KINDS);
+/** A body is lost once its top passes this distance below the foundation. */
+const FALL_DEPTH_WORLD_PX = 300;
 
 export class GameplayEngine implements GameplayPort {
   readonly rules: GameRules;
@@ -366,7 +368,6 @@ export class GameplayEngine implements GameplayPort {
       return;
     }
 
-    const beforeStep = this.physics.getBlocks().filter((block) => block.phase !== 'aiming' && block.phase !== 'removed');
     this.accumulatorMs += deltaMs * this.simulationTimeScaleValue;
     const stepMs = this.rules.config.fixedStepMs;
     let steps = 0;
@@ -388,12 +389,12 @@ export class GameplayEngine implements GameplayPort {
       .map((entry) => ({ ...entry, elapsedMs: entry.elapsedMs + deltaMs }))
       .filter((entry) => entry.elapsedMs < DEPARTURE_DURATION_MS);
     const afterStep = this.physics.getBlocks();
-    const afterIds = new Set(afterStep.map((block) => block.id));
-    let lostBlock = beforeStep.some((block) => !afterIds.has(block.id));
+    let lostBlock = false;
     for (const block of afterStep) {
-      if (block.phase === 'aiming' || block.phase === 'removed' || this.rules.isBlockInsideBoard(block)) continue;
+      // A block is lost only when its entire collider has fallen below the
+      // fixed world boundary, independent of camera movement or instability.
+      if (block.phase === 'aiming' || block.phase === 'removed' || block.topYWorldPx <= this.rules.config.foundationTopY + FALL_DEPTH_WORLD_PX) continue;
       lostBlock = true;
-      this.departingBlocks.push({ block, elapsedMs: 0 });
       this.physics.removeBlocks([block.id]);
       if (block.id === this.activeBlockId) this.activeBlockExited = true;
     }
@@ -403,10 +404,11 @@ export class GameplayEngine implements GameplayPort {
     if (JSON.stringify(this.getSnapshotInput()) !== previousSnapshot) {
       this.clientRevisionValue += 1;
     }
+    const physicalTop = this.getConnectedTowerTop();
     this.camera.update(
       deltaMs,
-      update.highestTopYWorldPx,
-      update.validBlocks.length > 0,
+      physicalTop,
+      physicalTop !== null,
     );
     if (lostBlock) {
       this.livesRemaining = Math.max(0, this.livesRemaining - 1);
@@ -539,6 +541,7 @@ export class GameplayEngine implements GameplayPort {
   resetSession(): void {
     this.physics.reset();
     this.tower.resetStructure();
+    this.camera.reset();
     this.score.newSession();
     this.generator.reset(this.seed);
     this.clearEffects();
@@ -658,11 +661,19 @@ export class GameplayEngine implements GameplayPort {
     this.stateValue = state;
   }
 
+  private getConnectedTowerTop(): number | null {
+    const blocks = this.physics.getBlocks().filter(block => block.id !== this.activeBlockId && block.phase !== 'aiming' && block.phase !== 'removed' && this.rules.isBlockInsideBoard(block));
+    const connected = this.rules.connectedBlockIds(blocks, this.physics.getContactEdges());
+    let top: number | null = null;
+    for (const block of blocks) if (connected.has(block.id) && Number.isFinite(block.topYWorldPx)) top = Math.min(top ?? block.topYWorldPx, block.topYWorldPx);
+    return top;
+  }
+
   private spawnNextBlock(): boolean {
     const type = this.pendingBlockType ?? this.generator.next();
     this.pendingBlockType = type;
     const size = this.rules.blockWorldSize(type, 0);
-    const baseTopY = this.tower.getPlacementTopYWorldPx();
+    const baseTopY = this.getConnectedTowerTop() ?? this.rules.config.foundationTopY;
     const xWorldPx = this.rules.boardCenterXWorldPx;
     const clearance = this.rules.config.spawnClearanceWorldPx;
     const cell = this.rules.config.cellSizeWorldPx;
