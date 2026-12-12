@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { getShapeWorldSize } from '@sanmar/shared';
 import { SHAPES, type GameplayPort, type View } from './GameplayPort.js';
 import { BOARD_WIDTH_WORLD_PX, VIEWPORT_HEIGHT_WORLD_PX } from './board.js';
 
@@ -9,6 +10,7 @@ export class GameScene extends Phaser.Scene {
  private unsubscribe?: () => void;
  private blocks?: Phaser.GameObjects.Container;
  private foundation?: Phaser.GameObjects.Image;
+ private dropGuide?: Phaser.GameObjects.Graphics;
 
  constructor(private port: GameplayPort) { super('game'); }
 
@@ -25,15 +27,27 @@ export class GameScene extends Phaser.Scene {
   this.add.image(0, 0, 'board_wall_left').setOrigin(0).setDisplaySize(5, VIEWPORT_HEIGHT_WORLD_PX).setScrollFactor(0);
   this.add.image(BOARD_WIDTH_WORLD_PX, 0, 'board_wall_right').setOrigin(1, 0).setDisplaySize(5, VIEWPORT_HEIGHT_WORLD_PX).setScrollFactor(0);
   this.foundation = this.add.image(0, 0, 'foundation').setOrigin(0).setDisplaySize(BOARD_WIDTH_WORLD_PX, 30);
+  this.dropGuide = this.add.graphics();
   this.blocks = this.add.container();
   this.unsubscribe = this.port.subscribe(v => { this.view = v; this.draw(); });
   this.events.once('shutdown', () => this.unsubscribe?.());
  }
 
  private draw() {
-  if (!this.blocks || !this.foundation || !this.view) return;
+  if (!this.blocks || !this.foundation || !this.dropGuide || !this.view) return;
   const v = this.view;
   this.foundation.setPosition(0, v.foundationTopY);
+  this.dropGuide.clear();
+  if (v.state === 'aiming' && v.activeBlock) {
+   const block = v.activeBlock;
+   const height = getShapeWorldSize(block.type, block.rotationDeg, v.cellSizeWorldPx).heightWorldPx;
+   const start = Math.max(block.yWorldPx + height / 2, v.camera.topWorldPx);
+   const end = Math.min(v.foundationTopY, v.camera.topWorldPx + v.camera.heightWorldPx);
+   this.dropGuide.lineStyle(2, 0x245134, 0.65);
+   for (let y = start; y < end; y += 16) {
+    this.dropGuide.lineBetween(block.xWorldPx, y, block.xWorldPx, Math.min(y + 8, end));
+   }
+  }
   this.blocks.removeAll(true);
   for (const block of [...v.blocks, ...(v.activeBlock ? [v.activeBlock] : [])]) {
    if (block.yWorldPx < v.camera.topWorldPx - 150 || block.yWorldPx > v.camera.topWorldPx + 750) continue;
