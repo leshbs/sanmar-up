@@ -299,6 +299,104 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /api/game/sessions/{id}/continue-quiz:
+    post:
+      tags: [quiz]
+      summary: Start an experimental continue quiz
+      description: |
+        Practice-only: the server does not verify remaining lives and this result
+        is not proof of competitive eligibility. Playtest limits: three correct
+        answers, 15 seconds per question, one start per account per rolling hour.
+        Reusing the same key returns the current attempt state.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false }
+      responses:
+        '201': { $ref: '#/components/responses/ContinueQuiz' }
+        '400': { description: Invalid request or missing idempotency key }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: One continue quiz start per rolling hour }
+  /api/game/sessions/{id}/continue-quiz/{attemptId}:
+    get:
+      tags: [quiz]
+      summary: Read a continue quiz attempt
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+        - { in: path, name: attemptId, required: true, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/ContinueQuiz' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/game/sessions/{id}/continue-quiz/{attemptId}/answer:
+    post:
+      tags: [quiz]
+      summary: Answer the current continue quiz question
+      description: Repeating the same question index and option returns the current attempt; a different option for an answered index conflicts.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+        - { in: path, name: attemptId, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [questionIndex, optionIndex]
+              properties:
+                questionIndex: { type: integer, minimum: 0, maximum: 2 }
+                optionIndex: { type: integer, minimum: 0, maximum: 3 }
+      responses:
+        '200': { $ref: '#/components/responses/ContinueQuiz' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '410': { description: Attempt expired or finished }
+  /api/game/sessions/{id}/continue-quiz/{attemptId}/consume:
+    post:
+      tags: [quiz]
+      summary: Claim a passed practice quiz once
+      description: The same idempotency key returns the receipt; a different key conflicts. This receipt does not verify gameplay or lives.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+        - { in: path, name: attemptId, required: true, schema: { type: string } }
+        - { in: header, name: Idempotency-Key, required: true, schema: { type: string, minLength: 1, maxLength: 200 } }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false }
+      responses:
+        '200':
+          description: Practice quiz claim receipt
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [attemptId, consumed]
+                    properties:
+                      attemptId: { type: string }
+                      consumed: { type: boolean, enum: [true] }
+                  meta: { $ref: '#/components/schemas/ApiMeta' }
+        '400': { description: Invalid request or missing idempotency key }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /api/game/sessions/{id}/actions:
     post:
       tags: [sessions]
@@ -1518,6 +1616,18 @@ components:
           maxItems: 4
           items: { type: string }
 
+    ContinueQuiz:
+      type: object
+      required: [attemptId, status, questionIndex, question, correctCount, requiredCorrect, expiresAt]
+      properties:
+        attemptId: { type: string }
+        status: { type: string, enum: [open, passed, failed, expired] }
+        questionIndex: { type: integer, minimum: 0, maximum: 3 }
+        question: { nullable: true, allOf: [{ $ref: '#/components/schemas/QuizQuestion' }] }
+        correctCount: { type: integer, minimum: 0, maximum: 3 }
+        requiredCorrect: { type: integer, enum: [3] }
+        expiresAt: { type: string, format: date-time }
+
     QuizAttempt:
       type: object
       required: [attemptId, status, question, startedAt, expiresAt, answeredAt, chosenOptionIndex, correct]
@@ -1616,6 +1726,16 @@ components:
         nextCursor: { type: string, nullable: true }
 
   responses:
+    ContinueQuiz:
+      description: Current continue quiz state.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, meta]
+            properties:
+              data: { $ref: '#/components/schemas/ContinueQuiz' }
+              meta: { $ref: '#/components/schemas/ApiMeta' }
     PowerUpList:
       description: Successful response.
       content:

@@ -71,11 +71,12 @@ test('pause stops simulation time and resume continues it', () => {
   assert.equal(engine.getView().state, 'aiming');
 });
 
-test('collapse moves the engine to rebuilding without lowering personal best', () => {
+test('a complete collapse leaves the game playable without lowering personal best', () => {
   const { engine, physics } = createEngine();
   engine.drop();
   tickFor(engine, 1_500);
   const bestBefore = engine.getView().localPersonalBestM;
+  const activeBefore = engine.getView().activeBlock?.id;
   assert.ok(bestBefore > 0);
 
   const settled = physics
@@ -85,15 +86,13 @@ test('collapse moves the engine to rebuilding without lowering personal best', (
   physics.teleportBlock(settled.id, { xWorldPx: 60, topYWorldPx: 300 });
 
   engine.tick(16);
-  assert.equal(engine.getView().state, 'rebuilding');
+  assert.equal(engine.getView().state, 'aiming');
   assert.equal(engine.getView().currentHeightM, 0);
   assert.equal(engine.getView().localPersonalBestM, bestBefore);
-
-  engine.rebuild();
-  assert.equal(engine.getView().state, 'aiming');
   assert.equal(engine.getView().blockCount, 0);
-  assert.ok(engine.getView().activeBlock);
+  assert.equal(engine.getView().activeBlock?.id, activeBefore);
   assert.equal(engine.getView().localPersonalBestM, bestBefore);
+  assert.equal(engine.drop().ok, true);
 });
 
 test('partial collapse keeps the round active and preserves the best', () => {
@@ -109,6 +108,26 @@ test('partial collapse keeps the round active and preserves the best', () => {
   assert.equal(engine.getView().state, 'aiming');
   assert.ok(engine.getView().currentHeightM < best);
   assert.equal(engine.getView().localPersonalBestM, best);
+});
+
+test('a collapse during a drop does not remove the active block', () => {
+  const { engine, physics } = createEngine();
+  engine.drop();
+  tickFor(engine, 1500);
+  const best = engine.getView().localPersonalBestM;
+  const old = physics.getBlocks().find(block => block.phase === 'settled');
+  assert.ok(old);
+  const active = engine.getView().activeBlock!.id;
+  engine.drop();
+  physics.removeBlocks([old.id]);
+  engine.tick(16);
+  assert.equal(engine.getView().currentHeightM, 0);
+  assert.equal(engine.getView().state, 'falling');
+  assert.equal(engine.getView().activeBlock?.id, active);
+  assert.equal(engine.getView().localPersonalBestM, best);
+  tickFor(engine, 1500);
+  assert.equal(engine.getView().state, 'aiming');
+  assert.ok(engine.getView().currentHeightM > 0);
 });
 
 test('snapshot revision advances when the height changes', () => {
@@ -139,46 +158,163 @@ test('snapshot revision advances when blocks move without changing height', () =
   assert.notDeepEqual(after.activeChunk, before.activeChunk);
 });
 
-test('a stationary disconnected block times out instead of scoring', () => {
+test('a disconnected block remains in physics after timeout while play continues', () => {
   const { engine, physics } = createEngine();
+  const id = engine.getView().activeBlock!.id;
   engine.drop();
   physics.setManualContactEdges([]);
   tickFor(engine, 4_000);
-  assert.equal(engine.getView().state, 'rebuilding');
+  assert.equal(engine.getView().state, 'aiming');
+  assert.notEqual(engine.getView().activeBlock?.id, id);
+  assert.ok(physics.getBlock(id));
   assert.equal(engine.getLastFailure(), 'SETTLE_TIMEOUT');
+  assert.equal(engine.getView().livesRemaining, 3);
   assert.equal(engine.getView().currentHeightM, 0);
   assert.equal(engine.getView().localPersonalBestM, 0);
 });
 
-test('timeout during post-settle delay does not record the unfinished block', () => {
+test('timeout allows the stable tower to remain while the next block spawns', () => {
   const rules = createRules({ settleTimeoutMs: 1500, postSettleDelayMs: 2000 });
   const physics = createFakePhysics(rules);
   const engine = new GameplayEngine({ physics, rules, seed: 'timeout', rulesetId: 'standard', rulesetVersion: '1.0.0' });
   engine.drop();
   tickFor(engine, 1600);
   assert.equal(engine.getLastFailure(), 'SETTLE_TIMEOUT');
-  assert.equal(engine.getView().currentHeightM, 0);
-  assert.equal(engine.getView().localPersonalBestM, 0);
-  assert.equal(engine.getScoreState().records.length, 0);
-  engine.rebuild();
+  assert.ok(engine.getView().currentHeightM > 0);
+  assert.equal(engine.getView().localPersonalBestM, engine.getView().currentHeightM);
   assert.equal(engine.getView().state, 'aiming');
-  assert.equal(engine.getView().blockCount, 0);
+  assert.equal(engine.getView().blockCount, 1);
 });
 
-test('an active block leaving the board fades for 500 ms and reports the cause', () => {
+test('blocked spawn retries automatically without consuming extra block types', () => {
+  const rules = createRules();
+  const physics = createFakePhysics(rules);
+  const create = physics.createAimingBlock.bind(physics);
+  let blocked = true;
+  physics.createAimingBlock = (...args) => blocked ? { ok: false, reason: 'OVERLAP' } : create(...args);
+  const engine = new GameplayEngine({ physics, rules, seed: 'retry', rulesetId: 'standard', rulesetVersion: '1.0.0' });
+  assert.equal(engine.getView().state, 'ready');
+  const generatorState = engine.getGeneratorState();
+  engine.tick(100);
+  assert.deepEqual(engine.getGeneratorState(), generatorState);
+  blocked = false;
+  engine.tick(100);
+  assert.equal(engine.getView().state, 'aiming');
+  assert.deepEqual(engine.getGeneratorState(), generatorState);
+});
+
+test('an active block leaving the board fades while the next block spawns', () => {
   const { engine, physics } = createEngine();
   const id = engine.getView().activeBlock!.id;
   engine.drop();
   physics.teleportBlock(id, { xWorldPx: -200, phase: 'falling' });
   engine.tick(1);
-  assert.equal(engine.getLastFailure(), 'OUT_OF_BOUNDS');
-  assert.equal(engine.getView().state, 'rebuilding');
+  assert.equal(engine.getLastFailure(), null);
+  assert.equal(engine.getView().state, 'aiming');
+  assert.equal(engine.getView().livesRemaining, 2);
+  assert.notEqual(engine.getView().activeBlock?.id, id);
   assert.equal(physics.getBlock(id), undefined);
   assert.equal(engine.getDepartingBlocks()[0]?.opacity, 1);
   engine.tick(250);
   assert.equal(engine.getDepartingBlocks()[0]?.opacity, 0.5);
   engine.tick(250);
   assert.equal(engine.getDepartingBlocks().length, 0);
+});
+
+test('three lost blocks stop the simulation and restart resets lives', () => {
+  const { engine, physics } = createEngine();
+  assert.equal(engine.getView().livesRemaining, 3);
+  for (let remaining = 2; remaining >= 0; remaining--) {
+    const id = engine.getView().activeBlock!.id;
+    assert.equal(engine.drop().ok, true);
+    physics.teleportBlock(id, { xWorldPx: -200, phase: 'falling' });
+    engine.tick(1);
+    assert.equal(engine.getView().livesRemaining, remaining);
+  }
+  assert.equal(engine.getView().state, 'gameover');
+  const time = physics.time;
+  engine.pause();
+  engine.resume();
+  engine.rebuild();
+  tickFor(engine, 1000);
+  assert.equal(physics.time, time);
+  assert.equal(engine.getView().state, 'gameover');
+  assert.equal(engine.drop().ok, false);
+  engine.resetSession();
+  assert.equal(engine.getView().livesRemaining, 3);
+  assert.equal(engine.getView().state, 'aiming');
+});
+
+test('multiple departures in one tick count as one life', () => {
+  const { engine, physics } = createEngine();
+  physics.addSettledBlock({ id: 'lost-one', type: 'O', xWorldPx: -200, topYWorldPx: 400 });
+  physics.addSettledBlock({ id: 'lost-two', type: 'O', xWorldPx: -200, topYWorldPx: 400 });
+  engine.tick(1);
+  assert.equal(engine.getView().livesRemaining, 2);
+  engine.tick(1);
+  assert.equal(engine.getView().livesRemaining, 2);
+});
+
+test('quiz continuation restores one life while preserving the standing tower and best', () => {
+  const { engine, physics } = createEngine();
+  engine.drop();
+  tickFor(engine, 1500);
+  const original = engine.getView();
+  assert.ok(original.currentHeightM > 0);
+  assert.equal(engine.continueAfterQuiz(), false);
+  for (let i = 0; i < 3; i++) {
+    const id = engine.getView().activeBlock!.id;
+    assert.equal(engine.drop().ok, true);
+    physics.teleportBlock(id, { xWorldPx: -200, phase: 'falling' });
+    engine.tick(1);
+  }
+  assert.equal(engine.getView().state, 'gameover');
+  // Simulates the caller receiving a validated success; the engine itself is
+  // not a source of quiz authorization.
+  const generatorBeforeContinue = engine.getGeneratorState();
+  const physicsBeforeContinue = physics.getBlocks();
+  assert.equal(engine.continueAfterQuiz(), true);
+  assert.equal(engine.continueAfterQuiz(), false);
+  assert.equal(engine.getView().livesRemaining, 1);
+  assert.equal(engine.getView().currentHeightM, original.currentHeightM);
+  assert.equal(engine.getView().localPersonalBestM, original.localPersonalBestM);
+  assert.deepEqual(engine.getGeneratorState(), generatorBeforeContinue);
+  assert.deepEqual(physics.getBlocks(), physicsBeforeContinue);
+  engine.tick(1);
+  assert.equal(engine.getView().state, 'aiming');
+});
+
+test('quiz continuation preserves an aiming block when a different block causes game over', () => {
+  const { engine, physics } = createEngine();
+  for (let i = 0; i < 3; i++) {
+    physics.addSettledBlock({ id: `lost-${i}`, type: 'O', xWorldPx: -200, topYWorldPx: 400 });
+    engine.tick(1);
+  }
+  const before = engine.getView().activeBlock;
+  const generatorBefore = engine.getGeneratorState();
+  assert.ok(before);
+  assert.equal(engine.getView().state, 'gameover');
+  assert.equal(engine.continueAfterQuiz(), true);
+  assert.deepEqual(engine.getView().activeBlock, before);
+  assert.deepEqual(engine.getGeneratorState(), generatorBefore);
+  assert.equal(engine.getView().state, 'aiming');
+});
+
+test('losing a block outside the board preserves the existing tower and best', () => {
+  const { engine, physics } = createEngine();
+  engine.drop();
+  tickFor(engine, 1500);
+  const before = engine.getView();
+  const id = before.activeBlock!.id;
+  engine.drop();
+  physics.teleportBlock(id, { xWorldPx: -200, phase: 'falling' });
+  engine.tick(1);
+  assert.equal(engine.getView().state, 'aiming');
+  assert.notEqual(engine.getView().activeBlock?.id, id);
+  assert.equal(engine.getView().currentHeightM, before.currentHeightM);
+  assert.equal(engine.getView().localPersonalBestM, before.localPersonalBestM);
+  assert.equal(engine.getView().blockCount, before.blockCount);
+  assert.equal(engine.drop().ok, true);
 });
 
 test('resetSession returns to a clean aiming state', () => {

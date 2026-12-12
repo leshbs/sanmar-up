@@ -9,6 +9,8 @@ import type {
   AuthTokensDto,
   ChallengeDto,
   ChallengeStatus,
+  ContinueQuizDto,
+  ContinueQuizReceipt,
   CreateChallengeDto,
   FinishSessionDto,
   GameEventView,
@@ -42,6 +44,10 @@ import { API_VERSION } from '@sanmar/shared';
  * production adapter; D3 can swap in a MockApiClient with the same surface.
  */
 export interface ApiClient {
+  startContinueQuiz(sessionId: string, idempotencyKey: string): Promise<ApiSuccess<ContinueQuizDto>>;
+  getContinueQuiz(sessionId: string, attemptId: string): Promise<ApiSuccess<ContinueQuizDto>>;
+  answerContinueQuiz(sessionId: string, attemptId: string, questionIndex: number, optionIndex: QuizOptionIndex, idempotencyKey: string): Promise<ApiSuccess<ContinueQuizDto>>;
+  consumeContinueQuiz(sessionId: string, attemptId: string, idempotencyKey: string): Promise<ApiSuccess<ContinueQuizReceipt>>;
   startQuizAttempt(category?: QuizCategory, idempotencyKey?: string): Promise<ApiSuccess<QuizAttemptDto>>;
   getQuizAttempt(id: string): Promise<ApiSuccess<QuizAttemptDto>>;
   answerQuizAttempt(id: string, optionIndex: QuizOptionIndex, idempotencyKey?: string): Promise<ApiSuccess<AnswerQuizAttemptDto>>;
@@ -157,6 +163,26 @@ export class HttpApiClient implements ApiClient {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.getAccessToken = options.getAccessToken ?? (() => null);
     this.onTokens = options.onTokens ?? (() => undefined);
+  }
+
+  startContinueQuiz(sessionId: string, idempotencyKey: string): Promise<ApiSuccess<ContinueQuizDto>> {
+    return this.request('POST', `/api/game/sessions/${encodeURIComponent(sessionId)}/continue-quiz`, {
+      body: {}, idempotencyKey,
+    });
+  }
+
+  getContinueQuiz(sessionId: string, attemptId: string): Promise<ApiSuccess<ContinueQuizDto>> {
+    return this.request('GET', `/api/game/sessions/${encodeURIComponent(sessionId)}/continue-quiz/${encodeURIComponent(attemptId)}`);
+  }
+
+  answerContinueQuiz(sessionId: string, attemptId: string, questionIndex: number, optionIndex: QuizOptionIndex, idempotencyKey: string): Promise<ApiSuccess<ContinueQuizDto>> {
+    return this.request('POST', `/api/game/sessions/${encodeURIComponent(sessionId)}/continue-quiz/${encodeURIComponent(attemptId)}/answer`, {
+      body: { questionIndex, optionIndex }, idempotencyKey,
+    });
+  }
+
+  consumeContinueQuiz(sessionId: string, attemptId: string, idempotencyKey: string): Promise<ApiSuccess<ContinueQuizReceipt>> {
+    return this.request('POST', `/api/game/sessions/${encodeURIComponent(sessionId)}/continue-quiz/${encodeURIComponent(attemptId)}/consume`, { body: {}, idempotencyKey });
   }
 
   startQuizAttempt(category?: QuizCategory, idempotencyKey?: string): Promise<ApiSuccess<QuizAttemptDto>> {

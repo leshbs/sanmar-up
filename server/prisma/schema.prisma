@@ -87,9 +87,30 @@ model GameSession {
   user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   actions SessionAction[]
   scores  ScoreRecord[]
+  continueQuizAttempts ContinueQuizAttempt[]
 
   @@index([userId, status])
   @@map("game_sessions")
+}
+
+model ContinueQuizAttempt {
+  id          String   @id
+  userId      String
+  sessionId   String
+  requestKey  String
+  questionIds Json
+  answers     Json
+  status      String
+  startedAt   DateTime
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  consumeKey  String?
+  version     Int      @default(0)
+  session     GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, sessionId, requestKey])
+  @@index([userId, startedAt])
+  @@map("continue_quiz_attempts")
 }
 
 model SessionAction {

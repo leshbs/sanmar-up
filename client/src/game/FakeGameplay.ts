@@ -15,7 +15,7 @@ export class FakeGameplay implements GameplayPort {
  private view: View;
  constructor() {
   let best=0; try { const n=Number(localStorage.getItem('sanmar-local-best')); if(Number.isFinite(n) && n>0) best=n; } catch { /* storage optional */ }
-  this.view={state:'aiming',currentHeightM:0,localPersonalBestM:best,verifiedPersonalBestM:null,activeBlock:null,nextBlock:types[1]!,blocks:[],camera:{topWorldPx:0,widthWorldPx:width,heightWorldPx:600},cellSizeWorldPx:cell,foundationTopY:foundation}; this.spawn();
+  this.view={state:'aiming',livesRemaining:3,currentHeightM:0,localPersonalBestM:best,verifiedPersonalBestM:null,activeBlock:null,nextBlock:types[1]!,blocks:[],camera:{topWorldPx:0,widthWorldPx:width,heightWorldPx:600},cellSizeWorldPx:cell,foundationTopY:foundation}; this.spawn();
   this.timer=setInterval(()=>this.tick(50),50);
  }
  private spawn() { const type=types[this.index++ % types.length]!; const top=this.top(); this.view.activeBlock={id:String(++this.id),type,xWorldPx:150,yWorldPx:Math.min(105,top-90),rotationDeg:0}; this.view.nextBlock=types[this.index % types.length]!; this.view.state='aiming'; this.camera(); }
@@ -31,6 +31,7 @@ export class FakeGameplay implements GameplayPort {
  drop():Result { if(this.view.state!=='aiming')return reject('INVALID_STATE'); this.view.state='falling'; this.emit(); return success; }
  pause():Result { if(!['aiming','falling','settling'].includes(this.view.state))return reject('INVALID_STATE'); this.beforePause=this.view.state; this.view.state='paused'; this.emit(); return success; }
  resume():Result { if(this.view.state!=='paused')return reject('INVALID_STATE'); this.view.state=this.beforePause; this.emit(); return success; }
+ resumeAfterQuiz():boolean { if(this.view.state!=='gameover')return false; this.view.livesRemaining=1; this.spawn(); this.emit(); return true; }
  rebuild():Result { if(this.view.state!=='rebuilding')return reject('INVALID_STATE'); this.view.blocks=[]; this.view.currentHeightM=0; this.elapsed=0; this.spawn(); this.emit(); return success; }
  private tick(ms:number) { const b=this.view.activeBlock; if(this.view.state==='falling' && b) { b.yWorldPx+=ms*.35; const bottom=this.top(); if(b.yWorldPx+extents(b).bottom>=bottom) { b.yWorldPx=bottom-extents(b).bottom; this.view.state='settling'; this.elapsed=0; } this.emit(); } else if(this.view.state==='settling' && b) { this.elapsed+=ms; if(this.elapsed>=400) { this.view.blocks=[...this.view.blocks,b]; this.view.activeBlock=null; this.view.currentHeightM=Math.max(0,(foundation-this.top())/60); this.view.localPersonalBestM=Math.max(this.view.localPersonalBestM,this.view.currentHeightM); try {localStorage.setItem('sanmar-local-best',String(this.view.localPersonalBestM));} catch { /* optional */ } if(this.view.blocks.length>=5) { this.view.blocks=this.view.blocks.slice(0,2); this.view.currentHeightM=Math.max(0,(foundation-this.top())/60); this.view.state='rebuilding'; this.camera(); } else this.spawn(); this.emit(); } } }
  dispose() { clearInterval(this.timer); this.listeners.clear(); }

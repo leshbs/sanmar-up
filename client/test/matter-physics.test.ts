@@ -84,7 +84,7 @@ test('same fixed-step inputs reproduce the same snapshots', () => {
   assert.deepEqual(run(), run());
 });
 
-test('Matter collapse and rebuild preserve local and verified best and return the camera', () => {
+test('Matter complete collapse continues play, preserves best and returns the camera', () => {
   const r = rules(), p = new MatterPhysicsPort(r);
   const game = new GameplayEngine({ physics: p, rules: r, seed: 'physics-demo', rulesetId: 'standard', rulesetVersion: '1.0.0', verifiedPersonalBestM: 9 });
   game.drop();
@@ -94,32 +94,35 @@ test('Matter collapse and rebuild preserve local and verified best and return th
   assert.ok(settled);
   assert.ok(before.localPersonalBestM > 0);
   assert.equal(p.applyImpulseToBlocks([settled.id], { xWorldPxPerSec: 1000, yWorldPxPerSec: -100 }).ok, true);
-  for (let i = 0; i < 20 && game.getView().state !== 'rebuilding'; i++) game.tick(1000 / 60);
-  assert.equal(game.getView().state, 'rebuilding');
+  const activeId = before.activeBlock?.id;
+  for (let i = 0; i < 20 && game.getView().currentHeightM > 0; i++) game.tick(1000 / 60);
+  assert.equal(game.getView().state, 'aiming');
   assert.equal(game.getView().currentHeightM, 0);
   assert.equal(game.getView().localPersonalBestM, before.localPersonalBestM);
   assert.equal(game.getView().verifiedPersonalBestM, 9);
-  game.rebuild();
   for (let i = 0; i < 120; i++) game.tick(1000 / 60);
   assert.equal(game.getView().state, 'aiming');
   assert.equal(game.getView().blockCount, 0);
+  assert.equal(game.getView().activeBlock?.id, activeId);
   assert.equal(game.getView().localPersonalBestM, before.localPersonalBestM);
   assert.equal(game.getView().verifiedPersonalBestM, 9);
   assert.ok(Math.abs(game.getCameraViewport().topYWorldPx - (r.config.foundationTopY - game.camera.config.shoulderSpaceWorldPx)) <= game.camera.config.deadZoneWorldPx);
+  assert.equal(game.drop().ok, true);
 });
 
-test('Matter landing that exceeds the timeout rebuilds without increasing best', () => {
+test('Matter timeout leaves the falling block in the world and continues play', () => {
   const r = new GameRules({ boardLeftWorldPx: 0, boardRightWorldPx: 300, foundationTopY: 570, settleTimeoutMs: 100 });
   const p = new MatterPhysicsPort(r);
   const game = new GameplayEngine({ physics: p, rules: r, seed: 'timeout', rulesetId: 'standard', rulesetVersion: '1.0.0', verifiedPersonalBestM: 9 });
+  const first = game.getView().activeBlock!.id;
   game.drop();
-  for (let i = 0; i < 30; i++) game.tick(1000 / 60);
-  assert.equal(game.getView().state, 'rebuilding');
+  for (let i = 0; i < 7; i++) game.tick(1000 / 60);
+  assert.equal(game.getView().state, 'aiming');
   assert.equal(game.getLastFailure(), 'SETTLE_TIMEOUT');
   assert.equal(game.getView().localPersonalBestM, 0);
   assert.equal(game.getView().verifiedPersonalBestM, 9);
-  game.rebuild();
-  assert.equal(game.getView().state, 'aiming');
+  assert.ok(p.getBlocks().some(block => block.id === first));
+  assert.notEqual(game.getView().activeBlock?.id, first);
 });
 
 test('D2 alone advances Matter at fixed intervals and pause never steps it', () => {
@@ -192,7 +195,7 @@ test('Matter uses the default three-second timeout without awarding a best', () 
   for (let i = 0; i < 179; i++) game.tick(1000 / 60);
   assert.notEqual(game.getView().state, 'rebuilding');
   for (let i = 0; i < 3; i++) game.tick(1000 / 60);
-  assert.equal(game.getView().state, 'rebuilding');
+  assert.equal(game.getView().state, 'aiming');
   assert.equal(game.getLastFailure(), 'SETTLE_TIMEOUT');
   assert.equal(game.getView().localPersonalBestM, 0);
   assert.equal(game.getView().verifiedPersonalBestM, 9);
@@ -205,9 +208,10 @@ test('Matter ejects a falling block and gameplay exposes its exit animation', ()
   const id = game.getView().activeBlock!.id;
   game.drop();
   assert.equal(p.applyImpulseToBlocks([id], { xWorldPxPerSec: 1500, yWorldPxPerSec: -100 }).ok, true);
-  for (let i = 0; i < 120 && game.getLastFailure() === null; i++) game.tick(1000 / 60);
-  assert.equal(game.getLastFailure(), 'OUT_OF_BOUNDS');
-  assert.equal(game.getView().state, 'rebuilding');
+  for (let i = 0; i < 120 && game.getView().activeBlock?.id === id; i++) game.tick(1000 / 60);
+  assert.equal(game.getLastFailure(), null);
+  assert.equal(game.getView().state, 'aiming');
+  assert.notEqual(game.getView().activeBlock?.id, id);
   assert.equal(game.getDepartingBlocks()[0]?.id, id);
   assert.ok(!p.getBlocks().some(block => block.id === id));
   for (let i = 0; i < 31; i++) game.tick(1000 / 60);

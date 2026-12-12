@@ -10,6 +10,7 @@ import {
   CHALLENGE_EFFECT_KINDS,
   isPhysicsModifierPort,
   type AuthorizedEffect,
+  type BlockType,
   type EffectResult,
   type GameplayPort,
   type GameplayState,
@@ -105,8 +106,11 @@ export class GameplayEngine implements GameplayPort {
   private readonly seed: string;
 
   private stateValue: GameplayState = 'aiming';
+  private livesRemaining = 3;
+  private gameOverResumeState: NonPausedState | null = null;
   private resumeState: NonPausedState | null = null;
   private activeBlockId: string | null = null;
+  private pendingBlockType: BlockType | null = null;
   private blockSeq = 0;
   private clientRevisionValue = 1;
   private accumulatorMs = 0;
@@ -141,7 +145,7 @@ export class GameplayEngine implements GameplayPort {
 
     this.stateValue = 'aiming';
     if (!this.spawnNextBlock()) {
-      this.stateValue = 'rebuilding';
+      this.stateValue = 'ready';
     }
   }
 
@@ -154,6 +158,7 @@ export class GameplayEngine implements GameplayPort {
     const score = this.score.getState();
     return {
       state: this.stateValue,
+      livesRemaining: this.livesRemaining,
       currentHeightM: score.currentHeightM,
       localPersonalBestM: score.localPersonalBestM,
       verifiedPersonalBestM: score.verifiedPersonalBestM,
@@ -203,7 +208,7 @@ export class GameplayEngine implements GameplayPort {
   }
 
   pause(): void {
-    if (this.stateValue === 'paused') return;
+    if (this.stateValue === 'paused' || this.stateValue === 'gameover') return;
     this.resumeState = this.stateValue;
     this.stateValue = 'paused';
     this.notify();
@@ -217,6 +222,7 @@ export class GameplayEngine implements GameplayPort {
   }
 
   rebuild(): void {
+    if (this.stateValue === 'gameover') return;
     if (this.stateValue === 'paused') {
       this.stateValue = this.resumeState ?? 'rebuilding';
       this.resumeState = null;
@@ -238,7 +244,7 @@ export class GameplayEngine implements GameplayPort {
     }
 
     this.stateValue = 'aiming';
-    if (!this.spawnNextBlock()) this.stateValue = 'rebuilding';
+    if (!this.spawnNextBlock()) this.stateValue = 'ready';
     this.notify();
   }
 
@@ -351,7 +357,7 @@ export class GameplayEngine implements GameplayPort {
   /* ---------------------------------------------------------------- */
 
   tick(deltaMs: number): void {
-    if (this.stateValue === 'paused' || this.stateValue === 'ready') {
+    if (this.stateValue === 'paused' || this.stateValue === 'gameover') {
       this.expireEffects(this.now());
       return;
     }
@@ -360,6 +366,7 @@ export class GameplayEngine implements GameplayPort {
       return;
     }
 
+    const beforeStep = this.physics.getBlocks().filter((block) => block.phase !== 'aiming' && block.phase !== 'removed');
     this.accumulatorMs += deltaMs * this.simulationTimeScaleValue;
     const stepMs = this.rules.config.fixedStepMs;
     let steps = 0;
@@ -380,8 +387,12 @@ export class GameplayEngine implements GameplayPort {
     this.departingBlocks = this.departingBlocks
       .map((entry) => ({ ...entry, elapsedMs: entry.elapsedMs + deltaMs }))
       .filter((entry) => entry.elapsedMs < DEPARTURE_DURATION_MS);
-    for (const block of this.physics.getBlocks()) {
+    const afterStep = this.physics.getBlocks();
+    const afterIds = new Set(afterStep.map((block) => block.id));
+    let lostBlock = beforeStep.some((block) => !afterIds.has(block.id));
+    for (const block of afterStep) {
       if (block.phase === 'aiming' || block.phase === 'removed' || this.rules.isBlockInsideBoard(block)) continue;
+      lostBlock = true;
       this.departingBlocks.push({ block, elapsedMs: 0 });
       this.physics.removeBlocks([block.id]);
       if (block.id === this.activeBlockId) this.activeBlockExited = true;
@@ -397,6 +408,16 @@ export class GameplayEngine implements GameplayPort {
       update.highestTopYWorldPx,
       update.validBlocks.length > 0,
     );
+    if (lostBlock) {
+      this.livesRemaining = Math.max(0, this.livesRemaining - 1);
+      if (this.livesRemaining === 0) {
+        if (this.activeBlockId && !this.findBlock(this.activeBlockId)) this.activeBlockId = null;
+        this.gameOverResumeState = this.activeBlockId === null ? 'ready' : this.stateValue as NonPausedState;
+        this.stateValue = 'gameover';
+        this.notify();
+        return;
+      }
+    }
     this.advanceState(deltaMs, update);
     this.notify();
   }
@@ -504,6 +525,17 @@ export class GameplayEngine implements GameplayPort {
     return this.clientRevisionValue;
   }
 
+  /** Caller must first validate the quiz result with the server; local state is not proof. */
+  continueAfterQuiz(): boolean {
+    if (this.stateValue !== 'gameover' || this.gameOverResumeState === null) return false;
+    this.livesRemaining = 1;
+    this.stateValue = this.gameOverResumeState;
+    this.gameOverResumeState = null;
+    this.activeBlockExited = false;
+    this.notify();
+    return true;
+  }
+
   resetSession(): void {
     this.physics.reset();
     this.tower.resetStructure();
@@ -519,7 +551,10 @@ export class GameplayEngine implements GameplayPort {
     this.clientRevisionValue += 1;
     this.lastFailureValue = null;
     this.stateValue = 'aiming';
-    if (!this.spawnNextBlock()) this.stateValue = 'rebuilding';
+    this.livesRemaining = 3;
+    this.gameOverResumeState = null;
+    this.pendingBlockType = null;
+    if (!this.spawnNextBlock()) this.stateValue = 'ready';
     this.notify();
   }
 
@@ -541,8 +576,11 @@ export class GameplayEngine implements GameplayPort {
   }
 
   private advanceState(deltaMs: number, update: TowerUpdate): void {
+    if (this.stateValue === 'ready') {
+      this.spawnNextBlock();
+      return;
+    }
     if (this.stateValue === 'aiming') {
-      if (update.collapsed && update.validBlocks.length === 0) this.handleCollapse();
       return;
     }
 
@@ -564,12 +602,7 @@ export class GameplayEngine implements GameplayPort {
       return;
     }
 
-    const blocks = this.physics.getBlocks();
-    const hasFallingBlock = blocks.some(
-      (block) => block.phase === 'falling',
-    );
-
-    if (hasFallingBlock) {
+    if (active.phase === 'falling') {
       this.stateValue = 'falling';
       this.settleTimerMs = 0;
     } else if (update.validBlockIds.has(this.activeBlockId)) {
@@ -595,15 +628,9 @@ export class GameplayEngine implements GameplayPort {
       return;
     }
 
-    if (update.collapsed && update.validBlocks.length === 0) this.handleCollapse();
   }
 
   private finalizeLanding(update: TowerUpdate): void {
-    if (update.collapsed && update.validBlocks.length === 0) {
-      this.handleCollapse();
-      return;
-    }
-
     this.score.update(update.currentHeightM, this.now());
     this.score.recordCandidate(update.currentHeightM, this.now());
     this.activeBlockId = null;
@@ -611,37 +638,19 @@ export class GameplayEngine implements GameplayPort {
     this.settleTimerMs = 0;
     this.dropElapsedMs = 0;
     if (!this.spawnNextBlock()) {
-      this.setState('rebuilding');
+      this.setState('ready');
     }
-  }
-
-  private handleCollapse(): void {
-    if (this.stateValue === 'rebuilding') return;
-    if (this.activeBlockId !== null) {
-      this.physics.removeBlocks([this.activeBlockId]);
-      this.activeBlockId = null;
-    }
-    this.lastFailureValue = 'COLLAPSE';
-    this.setState('rebuilding');
-    this.settleTimerMs = 0;
-    this.dropElapsedMs = 0;
-    this.notify();
   }
 
   private handleDropFailure(reason: 'SETTLE_TIMEOUT' | 'OUT_OF_BOUNDS' = 'SETTLE_TIMEOUT'): void {
-    if (this.stateValue === 'rebuilding') return;
-    if (this.activeBlockId !== null) {
-      this.physics.removeBlocks([this.activeBlockId]);
-      this.activeBlockId = null;
-      const before = JSON.stringify(this.getSnapshotInput());
-      this.updateTower();
-      if (JSON.stringify(this.getSnapshotInput()) !== before) this.clientRevisionValue += 1;
-    }
-    this.lastFailureValue = reason;
+    // A timed-out block remains in the physics world and can continue falling.
+    this.activeBlockId = null;
     this.activeBlockExited = false;
-    this.setState('rebuilding');
     this.settleTimerMs = 0;
     this.dropElapsedMs = 0;
+    this.lastFailureValue = reason === 'SETTLE_TIMEOUT' ? reason : null;
+    this.setState('ready');
+    this.spawnNextBlock();
     this.notify();
   }
 
@@ -650,7 +659,8 @@ export class GameplayEngine implements GameplayPort {
   }
 
   private spawnNextBlock(): boolean {
-    const type = this.generator.next();
+    const type = this.pendingBlockType ?? this.generator.next();
+    this.pendingBlockType = type;
     const size = this.rules.blockWorldSize(type, 0);
     const baseTopY = this.tower.getPlacementTopYWorldPx();
     const xWorldPx = this.rules.boardCenterXWorldPx;
@@ -669,6 +679,7 @@ export class GameplayEngine implements GameplayPort {
         yWorldPx,
       );
       if (result.ok) {
+        this.pendingBlockType = null;
         this.activeBlockId = id;
         this.setState('aiming');
         this.settleTimerMs = 0;
@@ -681,7 +692,7 @@ export class GameplayEngine implements GameplayPort {
     }
 
     this.activeBlockId = null;
-    this.setState('rebuilding');
+    this.setState('ready');
     return false;
   }
 
@@ -888,6 +899,7 @@ export class GameplayEngine implements GameplayPort {
     const score = this.score.getState();
     return {
       state: this.stateValue,
+      livesRemaining: this.livesRemaining,
       currentHeightM: score.currentHeightM,
       localPersonalBestM: score.localPersonalBestM,
       verifiedPersonalBestM: score.verifiedPersonalBestM,

@@ -2,7 +2,7 @@
 
 # SANMAR UP!
 
-**Adendum keputusan tim:** [Keputusan produk dan integrasi](docs/KEPUTUSAN-PRODUK.md) menetapkan target terbaru untuk board, collapse, sesi/replay, efek dan reward. Jika bagian lama di bawah berbeda, adendum menjadi acuan produk; status implementasi tetap diperiksa pada kode dan daftar pekerjaan.
+**Arah MVP terbaru:** [Keputusan produk dan integrasi — tiga nyawa dan quiz](docs/KEPUTUSAN-PRODUK.md#arah-mvp-terbaru--tiga-nyawa-dan-quiz) menjadi acuan bila uraian awal di bawah berbeda. Power-up, ketapel dan view menara pemain lain ditunda dari MVP. Status implementasi dan keputusan yang masih terbuka tetap harus diperiksa.
 
 **Build Higher. Think Smarter. Compete Globally.**
 

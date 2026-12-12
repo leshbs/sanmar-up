@@ -1,7 +1,7 @@
 # Jobdesk dan To-do List Developer — SANMAR UP!
 
 **Acuan:** [PRD](SANMAR%20UP%20PRD.md) dan [Kontrak Kerja dan Integrasi](KONTRAK-KERJA-DAN-INTEGRASI.md).  
-**Status awal:** semua kotak belum dicentang karena implementasi belum tersedia. Tandai selesai setelah kriteria dan pengujian terkait terpenuhi.
+**Catatan status:** daftar di bawah adalah jobdesk/acceptance criteria awal, bukan pelacak status checkout terkini. Untuk pekerjaan MVP yang masih terbuka, lihat [Sisa jobdesk khusus MVP](docs/TODO-MVP.md); untuk pekerjaan online/kompetitif lihat [Sisa pekerjaan D1–D5](docs/TODO-SISA-D1-D5.md). Tandai item selesai hanya setelah kriteria dan pengujiannya terpenuhi.
 
 P0 adalah fondasi gameplay, P1 adalah kompetisi online dasar, dan P2 adalah interaksi kompetitif. Pekerjaan dapat berjalan paralel memakai mock; integrasi dan penerimaan tetap mengikuti prioritas PRD. Daftar ini mengikuti usulan awal dalam kontrak, bukan menggantikan keputusan PRD atau menyatakan keputusan terbuka sudah final.
 

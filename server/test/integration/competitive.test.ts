@@ -10,6 +10,43 @@ import test from 'node:test';
 const databaseUrl = process.env.DATABASE_URL;
 const enabled = Boolean(databaseUrl);
 
+test('continue quiz persists and serializes retries across PostgreSQL store instances', { skip: !enabled, timeout: 60_000 }, async () => {
+  const { loadConfig } = await import('../../src/config.js');
+  const { PrismaStore } = await import('../../src/store/prisma.js');
+  const { ContinueQuizStore } = await import('../../src/modules/quiz/continue-quiz.js');
+  const { QUIZ_BANK } = await import('../../src/modules/quiz/bank.js');
+  const { cloneRulesetConfig, STANDARD_RULESET } = await import('@sanmar/shared');
+  const config = loadConfig({ ...process.env, STORE: 'prisma' });
+  const core = await PrismaStore.connect(config);
+  const first = new ContinueQuizStore(config);
+  const second = new ContinueQuizStore(config);
+  const suffix = `${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+  const userId = `usr_cq_${suffix}`, sessionId = `ses_cq_${suffix}`, now = new Date();
+  try {
+    await core.createUser({ id: userId, username: `cq_${suffix}`.slice(0,24), email: `cq_${suffix}@example.com`, passwordHash: 'hash', avatarUrl: null, verifiedPersonalBestM: null });
+    await core.createSession({ id: sessionId, userId, engineVersion: 'test', rulesetId: STANDARD_RULESET.rulesetId, rulesetVersion: STANDARD_RULESET.rulesetVersion, seed: 'seed', status: 'active', startedAt: now, finishedAt: null, acceptedThroughSeq: 0, config: cloneRulesetConfig(STANDARD_RULESET.config) });
+    const [a, b] = await Promise.all([first.start(userId, sessionId, 'key', QUIZ_BANK, now), second.start(userId, sessionId, 'key', QUIZ_BANK, now)]);
+    assert.equal(a.attemptId, b.attemptId);
+    await assert.rejects(second.start(userId, sessionId, 'new-key', QUIZ_BANK, now));
+    let current = await second.get(userId, sessionId, a.attemptId, now);
+    for (let i = 0; i < 3; i++) {
+      const question = QUIZ_BANK.find(q => q.id === current.question?.questionId)!;
+      const [one, retry] = await Promise.all([first.answer(userId, sessionId, a.attemptId, i, question.correctOptionIndex, now), second.answer(userId, sessionId, a.attemptId, i, question.correctOptionIndex, now)]);
+      assert.deepEqual(one, retry);
+      current = one;
+    }
+    assert.equal(current.status, 'passed');
+    const claims = await Promise.allSettled([first.consume(userId, sessionId, a.attemptId, 'claim-a', now), second.consume(userId, sessionId, a.attemptId, 'claim-b', now)]);
+    assert.equal(claims.filter(result => result.status === 'fulfilled').length, 1);
+    const winningKey = claims[0]?.status === 'fulfilled' ? 'claim-a' : 'claim-b';
+    assert.deepEqual(await second.consume(userId, sessionId, a.attemptId, winningKey, now), { attemptId: a.attemptId, consumed: true });
+    await first.close();
+    assert.equal((await second.get(userId, sessionId, a.attemptId, now)).status, 'passed');
+    await assert.rejects(second.start(userId, sessionId, 'later', QUIZ_BANK, new Date(now.getTime() + 59 * 60_000)));
+    assert.equal((await second.start(userId, sessionId, 'after', QUIZ_BANK, new Date(now.getTime() + 60 * 60_000))).status, 'open');
+  } finally { await first.close(); await second.close(); await core.disconnect(); }
+});
+
 test(
   'PrismaCompetitiveStore enforces token, quota and attempt rules in the database',
   { skip: !enabled, timeout: 60_000 },

@@ -233,10 +233,12 @@ export type GameplayState =
   | 'falling'
   | 'settling'
   | 'rebuilding'
+  | 'gameover'
   | 'paused';
 
 export type TowerView = {
   state: GameplayState;
+  livesRemaining: number;
   currentHeightM: number;
   localPersonalBestM: number;
   verifiedPersonalBestM: number | null;
